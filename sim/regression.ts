@@ -776,5 +776,13 @@ const goodTeam = (s: GameState, seed: number) => {
     ok('打ち切り：受託も品質が低いままだと打ち切られる（入金なし）', !s.projects.some(x => x.id === c.id) && e.assign.kind === 'idle' && isValidState(clone(s))); }
 }
 
+{
+  // 主任の相談：1年目の最初の3か月は来ない（最初からいる上級社員がいきなり昇進しない）
+  let early = 0;
+  for (let i = 0; i < 40; i++) { const s = newGame('T', 9600 + i);
+    for (let m = 0; m < 3; m++) { if (s.tray.some(t => t.type === 'rankUp')) early++; while (s.tray.length) resolveTray(s, s.tray[0].id, s.tray[0].choices[0].id); autoAssign(s); advance(s); } }
+  ok('主任の相談：1年目の最初の3か月は来ない', early === 0, `${early}件`);
+}
+
 console.log(`回帰テスト：${pass}件成功 / ${fail}件失敗`);
 if (fail) process.exit(1);

@@ -391,8 +391,9 @@ const EVENTS: EventDef[] = [
   },
   {
     id: 'rankUp', cooldown: 1,
-    find: s => rankCandidate(s)?.e.id ?? null,
-    weight: () => 25,
+    // 1年目の最初の3か月は出さない。条件を満たしても毎月必ずではなく、ある月にふと相談が来る
+    find: s => (absMonth(s) < 3 ? null : rankCandidate(s)?.e.id ?? null),
+    weight: () => 4,
     make: (s, t) => {
       const e = getEmp(s, t as string)!; const to = rankCandidate(s)!.to;
       const r = RANK_RULE[to];

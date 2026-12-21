@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.5.3';
+export const APP_VERSION = '0.5.4';
 // ゲームバランス用の調整値。すべて仮設定。変更時は docs/balance-log.md に記録する。
 // 金額は円の整数。
 export const MAN = 10000;
