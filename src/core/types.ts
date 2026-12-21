@@ -113,7 +113,7 @@ export interface Candidate {
   special?: Special; stay?: number; // 特別な候補者は2か月いる
 }
 
-export interface Choice { id: string; label: string; hint: string }
+export interface Choice { id: string; label: string; hint: string; head?: string } // head：比べやすいように大きく出す一言（金額など）
 export interface TrayItem {
   id: string;
   type: string; // イベントID

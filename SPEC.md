@@ -1,4 +1,4 @@
-# NEXT OFFICE 仕様（v0.4.7）
+# NEXT OFFICE 仕様（v0.5.0）
 
 AI試作所 PROTOTYPE 007。調整値はすべて `src/core/config.ts` にあり、変更の記録は `docs/balance-log.md`。
 

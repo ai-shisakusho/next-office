@@ -63,6 +63,7 @@ function act(r: Result) { if (!r.ok) toast(r.msg); persist(); renderAll(); }
 // ---------- 全体描画 ----------
 function renderAll() {
   if (!S) return;
+  document.body.dataset.view = tab === 'staff' || tab === 'jobs' || tab === 'hire' ? 'list' : 'main';
   renderTop(); renderTabs(); renderPanel(); renderAdvance(); renderRoster();
 }
 
@@ -156,11 +157,24 @@ function panelTray(s: GameState): string {
   h += s.tray.map((t, i) => `<article class="card tray">
       <div class="tag"><b>決裁 ${i + 1}</b><span>どれか1つ選んでください</span></div>
       <h3>${esc(t.title)}</h3><p>${esc(t.body)}</p>
-      <div class="choices">${t.choices.map(c => `<button class="ch" data-act="choose" data-item="${esc(t.id)}" data-choice="${esc(c.id)}"><b>${esc(c.label)}</b><small>${esc(c.hint)}</small></button>`).join('')}</div>
+      <div class="choices ${t.choices.some(c => c.head) ? 'cmp' : ''} n${t.choices.length}">${t.choices.map(c => choiceCard(t.id, c)).join('')}</div>
     </article>`).join('');
   const hints = monthHints(s);
   if (hints.length) h += `<div class="card hints"><h3>今月の気づき</h3><ul>${hints.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
   return h;
+}
+
+/** 選択肢のカード。説明を「良いこと／気になること」に分けて、比べやすくする */
+function choiceCard(itemId: string, c: { id: string; label: string; hint: string; head?: string }): string {
+  const parts = c.hint.split(/[・。]/).map(x => x.trim()).filter(Boolean);
+  const tone = (x: string) => {
+    const neg = /−|ー\d|下がる|減|なし|できない|回せない|失敗|抜き|不満|遅|赤字|出ていく/.test(x);
+    const pos = /\+|＋|上がる|伸び|回復|分かる|打ち解け|チャンス|安定|増|戻る|回せる|育成/.test(x);
+    const tired = /疲労|疲れ/.test(x); // 疲労は「下がる」が良いこと
+    if (tired) return /−/.test(x) ? 'pos' : 'neg';
+    return neg && !pos ? 'neg' : pos && !neg ? 'pos' : '';
+  };
+  return `<button class="ch" data-act="choose" data-item="${esc(itemId)}" data-choice="${esc(c.id)}"><b>${esc(c.label)}</b>${c.head ? `<span class="hd ${/−|増えない/.test(c.head) ? 'neg' : ''}">${esc(c.head)}</span>` : ''}${parts.length > 1 ? `<ul>${parts.map(x => `<li class="${tone(x)}">${esc(x)}</li>`).join('')}</ul>` : `<small>${esc(c.hint)}</small>`}</button>`;
 }
 
 function monthHints(s: GameState): string[] {
@@ -248,23 +262,28 @@ function staffCard(s: GameState, e: Employee): string {
   const rg = rateGuide(e.tech);
   return `<article class="card emp k-${k} ${open ? 'open' : ''} ${e.warned ? 'warned' : ''}" id="emp_${esc(e.id)}">
     <header data-act="select" data-emp="${esc(e.id)}">
-      ${ava(e)}
-      <div class="who"><b>${esc(e.name)}</b><span class="chips"><i>${GRADE_LABEL[e.grade]}</i><i>${FIELD_LABEL[e.field]}</i><i class="trait t-${e.trait}">${TRAIT_LABEL[e.trait]}</i>${e.cert ? `<i class="cert">${CONFIG.cert.names[e.cert - 1]}</i>` : ''}${e.rank !== 'none' ? `<i class="rk">${RANK_LABEL[e.rank]}</i>` : ''}${e.mastery ? `<i class="ms" title="${esc(MASTERY[e.mastery].desc)}">👑${MASTERY[e.mastery].title}</i>` : ''}${e.special ? `<i class="spc sp-${e.special.kind}" title="${esc(e.special.note)}">${e.special.kind === 'fixed' ? '★うわさの人材' : e.special.kind === 'legacy' ? '↺転生' : '🤝紹介'}</i>` : ''}</span></div>
+      <span class="bigava">${ava(e)}</span>
+      <div class="who"><b class="nm">${esc(e.name)}</b><span class="chips"><i>${GRADE_LABEL[e.grade]}</i><i>${FIELD_LABEL[e.field]}</i><i class="trait t-${e.trait}">${TRAIT_LABEL[e.trait]}</i>${e.cert ? `<i class="cert">${CONFIG.cert.names[e.cert - 1]}</i>` : ''}${e.rank !== 'none' ? `<i class="rk">${RANK_LABEL[e.rank]}</i>` : ''}${e.special ? `<i class="spc sp-${e.special.kind}" title="${esc(e.special.note)}">${e.special.kind === 'fixed' ? '★うわさの人材' : e.special.kind === 'legacy' ? '↺転生' : '🤝紹介'}</i>` : ''}</span></div>
       <div class="now"><span class="kd">${KIND_LABEL[k]}</span>${k === 'contract' || k === 'ses' || k === 'training' ? `<br>${esc(assignLabel(s, e).replace(/^(受託|常駐)：/, ''))}` : ''}</div>
     </header>
-    <p class="quote">「${esc(e.quote || '…')}」</p>
-    <p class="wish ${e.wishDone ? 'done' : ''}">${e.wishDone ? '✓ かなえた目標' : '目標'}：${esc(WISH[e.wish].text)}</p>
-    ${e.titles.length ? `<p class="titles">${e.titles.map(t => `<i title="${esc(AWAKEN[t].desc)}">★ ${esc(AWAKEN[t].title)}</i>`).join('')}</p>` : ''}
+    <p class="quote bubble">${esc(e.quote || '…')}</p>
+    ${(() => {
+      const g = s.history[s.history.length - 1]?.growth.find(x => x.id === e.id);
+      const d = g ? g.dTech : 0; const jt = e.memo.joinTech;
+      const sat = e.sat >= 65 ? ['😊', '満足', 'good'] : e.sat >= 40 ? ['🙂', 'ふつう', 'mid'] : ['😟', '不満', 'bad'];
+      return `<div class="growrow"><div class="gt"><small>技術</small><b>${r0(e.tech)}</b>${d >= 0.5 ? `<em class="up">▲${r0(d)}</em>` : ''}${jt !== undefined && r0(e.tech) > jt ? `<small class="jt">入社時 ${jt}</small>` : ''}</div>
+        <span class="st ft-${ft}"><small>疲れ</small>${FATIGUE_LABEL[ft]}</span><span class="st s-${sat[2]}"><small>気持ち</small>${sat[0]} ${sat[1]}</span></div>`;
+    })()}
+    <p class="wish ${e.wishDone ? 'done' : ''}">${e.wishDone ? 'かなえた目標' : '目標'}：${esc(WISH[e.wish].text)}</p>
+    ${e.titles.length || e.mastery ? `<p class="titles">${e.mastery ? `<i class="mst" title="${esc(MASTERY[e.mastery].desc)}">👑 ${esc(MASTERY[e.mastery].title)}</i>` : ''}${e.titles.map(t => `<i title="${esc(AWAKEN[t].desc)}">★ ${esc(AWAKEN[t].title)}</i>`).join('')}</p>` : ''}
     ${open ? `<div class="meters">
+      <label>技術 <b>${r0(e.tech)}</b>${bar(e.tech)}</label>
       <label>上流 <b>${r0(e.upstream)}</b>${bar(e.upstream)}</label>
       <label>AI <b>${r0(e.ai)}</b>${bar(e.ai)}</label>
       <label>統率 <b>${r0(e.lead)}</b>${bar(e.lead, 'lead')}</label>
-      <label>指導 <b>${r0(e.coach)}</b>${bar(e.coach, 'coach')}</label></div>` : `<p class="sub small">上流${r0(e.upstream)}・AI${r0(e.ai)}・統率${r0(e.lead)}・指導${r0(e.coach)}</p>`}
-    <div class="meters">
-      <label>技術 <b>${r0(e.tech)}</b>${bar(e.tech)}</label>
+      <label>指導 <b>${r0(e.coach)}</b>${bar(e.coach, 'coach')}</label>
       <label>満足 <b>${r0(e.sat)}</b>${bar(e.sat, e.sat < 40 ? 'bad' : 'good')}</label>
-      <label>疲労 <b>${r0(e.fatigue)}</b><em class="ft ft-${ft}">${FATIGUE_LABEL[ft]}</em>${bar(e.fatigue, ft === 'limit' || ft === 'tired' ? 'bad' : 'tired')}</label>
-    </div>
+      <label>疲労 <b>${r0(e.fatigue)}</b>${bar(e.fatigue, ft === 'limit' || ft === 'tired' ? 'bad' : 'tired')}</label></div>` : ''}
     ${arriving ? `<div class="row"><span class="muted">来月から出社します。</span>${s.hired.some(h => h.empId === e.id) ? `<button class="ghost danger" data-act="cancelHire" data-emp="${esc(e.id)}">採用を取り消す</button>` : ''}</div>` : onSes
       ? `<div class="row"><span>常駐中（${esc(assignLabel(s, e).replace('常駐：', ''))}）</span><button class="ghost danger" data-act="endses" data-p="${esc((e.assign as { projectId: string }).projectId)}">契約を途中終了</button></div>`
       : `<button class="assignBtn ${e.assign.kind === 'idle' ? 'idle' : ''}" data-act="assignOpen" data-emp="${esc(e.id)}"><small>今月の担当</small><b>${esc(assignLabel(s, e))}</b><span>変える ›</span></button>`}
@@ -545,8 +564,8 @@ function onClick(ev: MouseEvent) {
     case 'reset': confirmBox('最初からやり直しますか？', '今の会社のデータは消えます。', () => { Save.clear(); S = null; closeModal(); showStart(); }); return;
     case 'start': startGame(); return;
     case 'continue': { const r = Save.load(); if (r.ok) { S = r.state; closeModal(); renderAll(); if (S.over) showEnd(); } return; }
-    case 'pickPolicy': document.querySelectorAll('.start .pols .pol-card').forEach(b => b.classList.toggle('on', b === el)); return;
-    case 'pickChal': document.querySelectorAll('.start .chals .pol-card').forEach(b => b.classList.toggle('on', b === el)); return;
+    case 'pickPolicy': document.querySelectorAll('.start .pols .pol-card').forEach(b => b.classList.toggle('on', b === el)); startSum(); return;
+    case 'pickChal': document.querySelectorAll('.start .chals .pol-card').forEach(b => b.classList.toggle('on', b === el)); startSum(); return;
     case 'collection': { const back = !!S === false || $('#modal').dataset.kind === 'start'; showCollection(); if (back) ($('#modal') as HTMLElement).dataset.back = 'start'; return; }
     case 'nextYear': if (S && nextYear(S)) { persist(); closeModal(); tab = 'tray'; renderAll(); toast(`🌸 ${S.year}年目がはじまりました`); } return;
     case 'closeResult': closeModal(); if (S?.over) showEnd(); return;
@@ -776,19 +795,28 @@ function showStart() {
   openModal('start', `<div class="title"><p class="proto">AI試作所 PROTOTYPE 007</p><h1>NEXT OFFICE</h1><p>小さなIT企業の社長になって、社員と一緒に会社を育てよう。</p><p class="small muted">ログイン不要。遊んだ記録は、このブラウザの中にだけ保存されます。</p></div>
     ${saved.ok ? `<button class="big" data-act="continue">つづきから（${esc(saved.state.company)}・${saved.state.year}年目・${monthLabel(Math.min(11, saved.state.month), saved.state.year).text}）</button><hr>` : ''}
     ${!saved.ok && saved.reason !== 'none' ? `<p class="neg small">保存データを読み込めませんでした（${saved.reason === 'version' ? '古い形式のデータ' : 'データが壊れている'}）。新しく始めてください。</p>` : ''}
-    <div class="prest"><div><small>会社の格</small><b>${pl.name}</b><span>Lv${pl.lv}</span></div>
-      <p class="small">${pl.lv ? `次の会社は 初期資金 +${man(pl.lv * PRESTIGE.cashPerLv)}万・顧客信頼 +${pl.lv * PRESTIGE.trustPerLv} でスタート` : '決算の成績がたまると、次の会社が少し有利になります'}${pl.next !== null ? `（次の格まで ${pl.next - pl.pts}pt）` : ''}${hall.length ? `・殿堂 ${hall.length}人` : ''}</p>
-      <button class="ghost sm" data-act="collection">図鑑・実績を見る</button></div>
     <label class="field">会社名<input id="cname" maxlength="16" value="ネクスト開発" autocomplete="off"></label>
+    <button class="big" data-act="start">新しく会社を始める</button>
+    <p class="small muted center" id="startSum">シナリオ「通常」・経営方針「安定経営」で始めます</p>
+    <details class="more"><summary>遊び方を変える（シナリオ・経営方針・おまけ）</summary>
     <p class="lbl">シナリオ</p>
     <div class="policies chals">${(Object.keys(CHALLENGES) as ChallengeId[]).map((c, i) => { const r = col.challenges[c]; return `<button class="pol-card ${i === 0 ? 'on' : ''}" data-act="pickChal" data-v="${c}"><b>${CHALLENGES[c].name} ${TIER_MARK[challengeTier(c, r?.best1 ?? 0, !!r?.cleared)]}</b><small>${CHALLENGES[c].desc}</small><small class="goal">1年目の決算で 🥉決算まで／🥈${CHALLENGE_GOALS[c].silver}点／🥇${CHALLENGE_GOALS[c].gold}点${r?.best1 ? `・1年目の最高 ${r.best1}点` : ''}</small></button>`; }).join('')}</div>
     <p class="lbl">今年の経営方針（あとで変更できます）</p>
     <div class="policies pols">${(Object.keys(POLICIES) as PolicyId[]).map((p, i) => `<button class="pol-card ${i === 0 ? 'on' : ''}" data-act="pickPolicy" data-v="${p}"><b>${POLICIES[p].name}</b><small>${POLICIES[p].desc}</small></button>`).join('')}</div>
     <p class="lbl">おまけ</p>
-    <label class="opt-check"><input type="checkbox" id="optReal"> <span><b>リアル成長モード</b><small>社員の成長が約1/3。新人が一人前になるまで数年かかる。最長${REAL.maxYears}年まで続けられる上級者向け</small></span></label>
+    <label class="opt-check"><input type="checkbox" id="optReal"> <span><b>リアル成長モード</b><small>社員の成長が約1/5。新人が一人前になるまで約2年かかる。最長${REAL.maxYears}年まで続けられる上級者向け</small></span></label>
     <label class="opt-check"><input type="checkbox" id="optLessons"> <span><b>研修向けの解説を表示</b><small>月の結果に「現場では」として、現実の目安を表示（社内研修の教材向け）</small></span></label>
-    <button class="big" data-act="start">新しく会社を始める</button>
+    </details>
+    <div class="prest slim"><div><small>会社の格</small><b>${pl.name}</b><span>Lv${pl.lv}</span></div>
+      <p class="small">${pl.lv ? `次の会社は 初期資金 +${man(pl.lv * PRESTIGE.cashPerLv)}万・顧客信頼 +${pl.lv * PRESTIGE.trustPerLv} でスタート` : '決算の成績がたまると、次の会社が少し有利になります'}${pl.next !== null ? `（次の格まで ${pl.next - pl.pts}pt）` : ''}${hall.length ? `・殿堂 ${hall.length}人` : ''}</p>
+      <button class="ghost sm" data-act="collection">図鑑・実績を見る</button></div>
     <p class="muted small">1ターン＝1か月、12か月で決算。決算後は同じ会社で最長${CONFIG.maxYears}年まで続けられます。登場する会社・人物はすべて架空です。</p>`);
+}
+
+function startSum() {
+  const pol = (document.querySelector('.start .pols .pol-card.on') as HTMLElement)?.dataset.v as PolicyId ?? 'stable';
+  const chal = (document.querySelector('.start .chals .pol-card.on') as HTMLElement)?.dataset.v as ChallengeId ?? 'normal';
+  const el = document.getElementById('startSum'); if (el) el.textContent = `シナリオ「${CHALLENGES[chal].name}」・経営方針「${POLICIES[pol].name}」で始めます`;
 }
 
 function startGame() {
@@ -839,20 +867,27 @@ function showResult(log: MonthLog) {
   const ml = monthLabel(log.month, log.year ?? s.year);
   const grew = log.growth.filter(g => g.dTech >= 1 || g.dUp >= 1 || g.dAi >= 1 || (g.dLead ?? 0) >= 1 || (g.dCoach ?? 0) >= 1).sort((a, b) => b.dTech - a.dTech);
   const bd = (log as MonthLog & { breakdown?: { labor: number; office: number; training: number; aiRun: number; oneOff: { label: string; amount: number }[] } }).breakdown;
+  const totalTech = log.growth.reduce((a, g) => a + Math.max(0, g.dTech), 0);
+  const idleNext = s.employees.filter(e => e.assign.kind === 'idle' && !isArriving(s, e)).length;
+  const nextTodo: string[] = [];
+  if (idleNext) nextTodo.push(`待機中の社員${idleNext}人の担当を決めましょう`);
+  if (s.tray.length) nextTodo.push(`決裁が${s.tray.length}件届いています`);
+  if (s.projects.some(p => s.flags[`cw_${p.id}`])) nextTodo.push('⚠️ 打ち切りの警告が来ている案件があります（案件タブ）');
+  if (s.employees.some(e => fatigueTier(e) === 'limit')) nextTodo.push('限界まで疲れている社員がいます。休ませましょう');
   openModal('result', `<h2>${ml.text}の結果</h2>
-    ${log.highlights?.length ? `<section class="hl">${log.highlights.map(h => { const e = getEmp(s, h.id); return `<div class="hlc k-${h.kind}">${e ? ava(e) : ''}<div><b>${esc(h.title)}</b><span>${esc(h.text)}</span>${h.quote ? `<q>${esc(h.quote)}</q>` : ''}</div></div>`; }).join('')}</section>` : ''}
-    ${log.lessons?.length ? `<section class="lesson"><b>📘 現場では</b>${log.lessons.map(t => `<p>${esc(t)}</p>`).join('')}</section>` : ''}
-    <canvas id="home" class="office"></canvas>
-    <div class="pl">
-      <div><small>売上</small><b>${fmtMan(log.revenue)}</b></div>
-      <div><small>費用</small><b>${fmtMan(log.cost)}</b></div>
-      <div><small>利益</small><b class="${log.profit < 0 ? 'neg' : 'pos'}">${log.profit >= 0 ? '+' : ''}${fmtMan(log.profit)}</b></div>
+    <div class="pl big2">
+      <div><small>今月の利益</small><b class="${log.profit < 0 ? 'neg' : 'pos'}">${log.profit >= 0 ? '+' : ''}${fmtMan(log.profit)}</b><span class="muted small">売上 ${fmtMan(log.revenue)}・費用 ${fmtMan(log.cost)}</span></div>
       <div><small>月末資金</small><b>${fmtMan(log.cash)}</b></div>
     </div>
+    ${log.profit < 0 && totalTech >= 3 ? `<p class="cheer">赤字でも、みんなの技術は合計 <b>+${r0(totalTech)}</b>。育てた分は、これから返ってきます。</p>` : ''}
+    ${log.highlights?.length ? `<section class="hl">${log.highlights.map(h => { const e = getEmp(s, h.id); return `<div class="hlc k-${h.kind}">${e ? ava(e) : ''}<div><b>${esc(h.title)}</b><span>${esc(h.text)}</span>${h.quote ? `<q>${esc(h.quote.replace(/^「|」$/g, ''))}</q>` : ''}</div></div>`; }).join('')}</section>` : ''}
+    ${grew.length ? `<section class="grewsec"><h3>🌱 今月伸びた社員（${grew.length}名）</h3><ul class="grow">${grew.map(g => { const e = getEmp(s, g.id); return `<li>${e ? ava(e) : ''}<b>${esc(g.name)}</b>${g.dTech >= 1 ? `<i class="tg">技術 ${e ? `${r0(e.tech - g.dTech)}→<b>${r0(e.tech)}</b>` : ''} +${r0(g.dTech)}</i>` : ''}${g.dUp >= 1 ? `<i>上流+${r0(g.dUp)}</i>` : ''}${g.dAi >= 1 ? `<i>AI+${r0(g.dAi)}</i>` : ''}${(g.dLead ?? 0) >= 1 ? `<i>統率+${r0(g.dLead!)}</i>` : ''}${(g.dCoach ?? 0) >= 1 ? `<i>指導+${r0(g.dCoach!)}</i>` : ''}</li>`; }).join('')}</ul></section>` : ''}
+    ${nextTodo.length ? `<section class="nexttodo"><h3>来月やること</h3><ul>${nextTodo.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
+    ${log.lessons?.length ? `<section class="lesson"><b>📘 現場では</b>${log.lessons.map(t => `<p>${esc(t)}</p>`).join('')}</section>` : ''}
+    <canvas id="home" class="office small"></canvas>
     ${bd ? `<details><summary>費用の内訳</summary><p class="small">人件費 ${fmtMan(bd.labor)}・オフィス ${fmtMan(bd.office)}${bd.training ? `・研修 ${fmtMan(bd.training)}` : ''}${bd.aiRun ? `・AIツール ${fmtMan(bd.aiRun)}` : ''}${bd.oneOff.map(c => `・${esc(c.label)} ${fmtMan(c.amount)}`).join('')}</p></details>` : ''}
     ${log.lines.length ? `<h3>今月のできごと</h3><ul class="lines">${log.lines.slice(0, 5).map(l => `<li><span>${esc(l.icon)}</span>${esc(l.text)}</li>`).join('')}</ul>
       ${log.lines.length > 5 ? `<details><summary>ほかのできごと（${log.lines.length - 5}件）</summary><ul class="lines">${log.lines.slice(5).map(l => `<li><span>${esc(l.icon)}</span>${esc(l.text)}</li>`).join('')}</ul></details>` : ''}` : ''}
-    ${grew.length ? `<details><summary>社員の成長（${grew.length}名）</summary><ul class="grow">${grew.map(g => { const e = getEmp(s, g.id); return `<li>${e ? ava(e) : ''}<b>${esc(g.name)}</b>${g.dTech >= 1 ? `<i>技術+${r0(g.dTech)}</i>` : ''}${g.dUp >= 1 ? `<i>上流+${r0(g.dUp)}</i>` : ''}${g.dAi >= 1 ? `<i>AI+${r0(g.dAi)}</i>` : ''}${(g.dLead ?? 0) >= 1 ? `<i>統率+${r0(g.dLead!)}</i>` : ''}${(g.dCoach ?? 0) >= 1 ? `<i>指導+${r0(g.dCoach!)}</i>` : ''}</li>`; }).join('')}</ul></details>` : ''}
     <details><summary>みんなのひとこと</summary><ul class="quotes">${log.quotes.map(q => { const e = getEmp(s, q.id); return e ? `<li>${ava(e)}<span><b>${esc(e.name.split(' ')[0])}</b>${esc(q.quote)}</span></li>` : ''; }).join('')}</ul></details>
     <p class="muted small">過去の月のできごとは「経営」タブの「これまでの記録」でも見られます。</p>
     <button class="big" data-act="closeResult">${s.over ? '決算へ' : `${monthLabel(s.month).m}月の経営へ`}</button>`, 'closeResult');

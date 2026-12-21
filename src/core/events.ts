@@ -24,7 +24,7 @@ interface EventDef {
   cooldown?: number;
 }
 
-const ch = (id: string, label: string, hint: string): Choice => ({ id, label, hint });
+const ch = (id: string, label: string, hint: string, head?: string): Choice => (head ? { id, label, hint, head } : { id, label, hint });
 const findEmp = (s: GameState, f: (e: Employee) => boolean) => s.employees.find(f)?.id ?? null;
 const e_ = (s: GameState, it: TrayItem) => getEmp(s, it.target)!;
 
@@ -418,9 +418,9 @@ const EVENTS: EventDef[] = [
         title: '社員旅行の季節です',
         body: `毎年恒例の社員旅行をどうするか、幹事から相談がありました（社員 ${n}人）。週末なので、常駐先の仕事には影響しません。ふだん別の現場にいる人同士が知り合う機会にもなります。`,
         choices: [
-          ch('trip', `1泊2日の社員旅行（${4 * n}万）`, '全員 疲労 −15・満足 +8。みんなの相性が分かり、苦手同士が打ち解けることも'),
-          ch('bbq', `日帰りのBBQ（${n}万）`, '全員 疲労 −6・満足 +4。相性が2組分かる'),
-          ch('skip', '今年は見送る', '費用なし。全員 満足 −2'),
+          ch('trip', '1泊2日の社員旅行', '全員 疲労 −15・満足 +8・みんなの相性が分かる・苦手同士が打ち解けることも', `費用 ${4 * n}万`),
+          ch('bbq', '日帰りのBBQ', '全員 疲労 −6・満足 +4・相性が2組分かる', `費用 ${n}万`),
+          ch('skip', '今年は見送る', '全員 満足 −2', '費用 0円'),
         ],
       };
     },
@@ -456,7 +456,7 @@ const EVENTS: EventDef[] = [
         title: `${first(e)}さんが「今日みんなで一杯どうですか？」`,
         body: `金曜の夕方、${e.name}さんが声をかけています。ふだん常駐先にいる人も、たまには顔を出せそうです。（参加は自由。お酒が苦手な人はソフトドリンクで）`,
         choices: [
-          ch('pay', `会社で費用を持つ（${cost}万）`, '全員 満足 +4・疲労 −3。相性が1〜2組分かる'),
+          ch('pay', '会社で費用を持つ', '全員 満足 +4・疲労 −3・相性が1〜2組分かる', `費用 ${cost}万`),
           ch('self', '有志で楽しんでもらう', `${first(e)}さんたち数人の満足 +2`),
           ch('skip', '今日は見送る', '変化なし'),
         ],
@@ -612,9 +612,9 @@ const EVENTS: EventDef[] = [
       const e = getEmp(s, t as string)!; const cp = getProject(s, (e.assign as { projectId: string }).projectId) as ContractProject;
       const client = keyClient(s); const rate = keyRate(s, e);
       const succ = successorOf(s, e);
-      const choices = [ch('send', `${first(e)}さんを送り出す（月${Math.round(rate / MAN)}万）`, `高単価のSESが始まる。受託「${cp?.title ?? ''}」は${first(e)}さん抜きで進めることになる`)];
-      if (succ) choices.push(ch(`succ_${succ.id}`, `代わりに${first(succ)}さんを推薦する`, `単価は${first(succ)}さんの相場（月${Math.round(keyRate(s, succ, true) / MAN)}万）。${first(succ)}さんに大きなチャンス（満足 +6）。顧客信頼 +1`));
-      choices.push(ch('decline', '今回はお断りする', '顧客信頼 −2'));
+      const choices = [ch('send', `${first(e)}さんを送り出す`, `高単価のSESが始まる・受託「${cp?.title ?? ''}」は${first(e)}さん抜きになる`, `月${Math.round(rate / MAN)}万`)];
+      if (succ) choices.push(ch(`succ_${succ.id}`, `代わりに${first(succ)}さんを推薦する`, `${first(succ)}さんに大きなチャンス（満足 +6）・顧客信頼 +1・受託はそのまま`, `月${Math.round(keyRate(s, succ, true) / MAN)}万`));
+      choices.push(ch('decline', '今回はお断りする', '顧客信頼 −2・受託はそのまま', '売上 増えない'));
       return {
         title: `${client}から「${first(e)}さんに来てほしい」と指名`,
         body: `${client}から、${e.name}さん（技術${Math.round(e.tech)}）を名指しで、常駐してほしいという依頼が届きました。条件は良いのですが、${first(e)}さんはいま受託「${cp?.title ?? ''}」の主力です。会社として、誰をどこに置くか決めどころです。`,
@@ -657,7 +657,7 @@ const successorOf = (s: GameState, e: Employee) => [...s.employees].filter(o => 
 /** 保存データの上限に収まるように文章の長さをそろえる */
 export function fitItem(t: TrayItem): TrayItem {
   const cut = (v: string, n: number) => (v.length > n ? v.slice(0, n - 1) + '…' : v);
-  return { ...t, title: cut(t.title, 80), body: cut(t.body, 300), choices: t.choices.map(c => ({ ...c, label: cut(c.label, 60), hint: cut(c.hint, 80) })) };
+  return { ...t, title: cut(t.title, 80), body: cut(t.body, 300), choices: t.choices.map(c => ({ ...c, label: cut(c.label, 60), hint: cut(c.hint, 80), ...(c.head ? { head: cut(c.head, 24) } : {}) })) };
 }
 export function buildTray(s: GameState) {
   const tray: TrayItem[] = [];
@@ -668,8 +668,9 @@ export function buildTray(s: GameState) {
     if (p.clientSat < 40) {
       tray.push({ id: `renew_${p.id}`, type: 'renewEnd', title: `${p.client}が契約を更新しない意向`, body: `顧客満足が低く（${Math.round(p.clientSat)}）、今期で契約終了の連絡がありました。${e?.name ?? ''}さんは来月から社内に戻ります。`, choices: [ch('ok', '了解した', '担当者は社内に戻る')], target: p.id, required: true });
     } else {
-      const choices = [ch('continue', '継続する', '同じ条件で3か月延長'), ch('end', '今回で終了する', '担当者を社内に戻す（育成・受託に回せる）')];
-      if (p.clientSat >= 75) choices.splice(1, 0, ch('raise', `単価アップを交渉する（+${Math.round(CONFIG.rateNegotiate / MAN)}万）`, `評価が高いので交渉の余地あり。失敗すると顧客満足が下がる（成功率 約${Math.round(raiseChance(s, p) * 100)}%）`));
+      const rm = Math.round(p.rate / MAN); const who = e ? e.name.split(' ')[1] ?? e.name : '担当者';
+      const choices = [ch('continue', '継続する', `安定した売上が3か月続く・${who}さんは3か月 社内の仕事に回せない`, `月${rm}万`), ch('end', '今回で終了する', `${who}さんが社内に戻る・受託や新人育成に回せる`, `売上 −${rm}万/月`)];
+      if (p.clientSat >= 75) choices.splice(1, 0, ch('raise', `単価アップを交渉する（+${Math.round(CONFIG.rateNegotiate / MAN)}万）`, `評価が高いので交渉の余地あり・失敗すると顧客満足 −8`, `月${rm + Math.round(CONFIG.rateNegotiate / MAN)}万？（成功率 約${Math.round(raiseChance(s, p) * 100)}%）`));
       tray.push({ id: `renew_${p.id}`, type: 'renew', title: `${p.client}との契約更新`, body: `月${fmtMan(p.rate)}・担当 ${e?.name ?? '未定'}。顧客満足 ${Math.round(p.clientSat)}。次の${p.renewEvery}か月も継続しますか？`, choices, target: p.id, required: true });
     }
   }

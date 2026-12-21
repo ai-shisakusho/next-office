@@ -98,6 +98,7 @@ export function drawOffice(c: CanvasRenderingContext2D, s: GameState, t: number,
 
   const inOffice = s.employees.filter(e => !isArriving(s, e));
   if (o.homecoming) { drawHomecoming(c, s, t, hits); return hits; }
+  drawProps(c, s, t);
 
   // デスク配置
   const seats = s.seats;
@@ -144,6 +145,32 @@ export function drawOffice(c: CanvasRenderingContext2D, s: GameState, t: number,
     c.strokeStyle = 'rgba(224,106,78,.7)'; c.setLineDash([2, 2]); c.beginPath(); c.moveTo(a.x + a.w / 2, a.y + 6); c.lineTo(b.x + b.w / 2, b.y + 6); c.stroke(); c.setLineDash([]);
   }
   return hits;
+}
+
+/** 生活感の小物（空いている床を埋める）。席数で空いている場所が変わる */
+function drawProps(c: CanvasRenderingContext2D, s: GameState, t: number) {
+  const rows = Math.ceil(s.seats / (s.seats > 6 ? 5 : 3));
+  // 観葉植物（右端）
+  const plant = (x: number, y: number) => { px(c, x + 2, y + 10, 8, 8, '#b5643c'); px(c, x + 2, y + 10, 8, 2, '#c97a4a'); px(c, x, y + 2, 12, 9, '#3f8f68'); px(c, x + 2, y, 8, 4, '#5cb98d'); px(c, x + 4, y + 4, 3, 3, '#6fcf9d'); };
+  plant(266, 72);
+  // 本棚（右端）
+  px(c, 264, 100, 16, 34, '#8a5a35'); px(c, 265, 101, 14, 32, '#a8744a');
+  const books = ['#3f7fc4', '#e06a4e', '#f0b43a', '#4aa37a', '#7c5cc4', '#2f9aa8'];
+  for (let r = 0; r < 3; r++) { px(c, 265, 111 + r * 10, 14, 1, '#6b4426'); for (let k = 0; k < 4; k++) px(c, 266 + k * 3, 103 + r * 10, 2, 8, books[(k + r * 2) % books.length]); }
+  // 壁の時計
+  px(c, 152, 22, 10, 10, '#f7f7f2'); px(c, 152, 22, 10, 1, '#56616e'); px(c, 156, 24, 1, 4, '#2c3440'); px(c, 156, 27, 3, 1, '#e06a4e');
+  if (rows <= 2) {
+    const y0 = 82 + rows * 56 - 12; // デスクの下の空いた床
+    // ラグと打ち合わせテーブル
+    px(c, 40, y0 + 6, 150, 46, '#cfe3d7'); px(c, 40, y0 + 6, 150, 2, '#b8d3c3');
+    px(c, 78, y0 + 18, 74, 18, '#b07a4a'); px(c, 78, y0 + 18, 74, 3, '#c99364');
+    for (const cx of [84, 104, 124, 140]) { px(c, cx, y0 + 12, 8, 6, '#56616e'); px(c, cx, y0 + 38, 8, 6, '#56616e'); }
+    px(c, 96, y0 + 22, 10, 6, '#f7f7f2'); px(c, 118, y0 + 24, 6, 5, '#fff'); px(c, 119, y0 + 22, 4, 2, '#c97a4a'); // 資料とマグ
+    // 複合機
+    px(c, 206, y0 + 10, 26, 22, '#d5dbd8'); px(c, 206, y0 + 10, 26, 4, '#aeb8b3'); px(c, 210, y0 + 16, 18, 3, '#56616e');
+    px(c, 224, y0 + 22, 5, 3, Math.floor(t / 10) % 2 ? '#4aa37a' : '#7fd0a8');
+    plant(16, y0 + 34);
+  }
 }
 
 function label(c: CanvasRenderingContext2D, txt: string, x: number, y: number) {

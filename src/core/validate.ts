@@ -78,7 +78,7 @@ export function isValidState(s: unknown): s is GameState {
   for (const c of g.candidates as Record<string, unknown>[]) if (!isOkCand(c)) return false;
   for (const t of g.tray as Record<string, unknown>[]) {
     if (!isStr(t.id, 40) || !isStr(t.type, 20) || !isStr(t.title, 80) || !isStr(t.body, 300) || !(t.target === undefined || isId(t.target)) || !arr(t.choices, 5) || !(t.choices as unknown[]).length) return false;
-    if (!(t.choices as Record<string, unknown>[]).every(c => isStr(c.id, 20) && isStr(c.label, 60) && isStr(c.hint, 80))) return false;
+    if (!(t.choices as Record<string, unknown>[]).every(c => isStr(c.id, 20) && isStr(c.label, 60) && isStr(c.hint, 80) && (c.head === undefined || isStr(c.head, 24)))) return false;
   }
   for (const h of g.history as Record<string, unknown>[]) {
     if (!['month', 'revenue', 'cost', 'profit', 'cash', 'trust', 'avgTech', 'headcount'].every(k => isNum(h[k])) || !arr(h.lines, 100) || !arr(h.growth, 50) || !arr(h.quotes, 50)) return false;
