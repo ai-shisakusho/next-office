@@ -1,0 +1,16 @@
+{
+  "name": "NEXT OFFICE",
+  "short_name": "NEXT OFFICE",
+  "description": "小さなIT企業の社長になって、社員と一緒に会社を育てるブラウザゲーム（AI試作所 PROTOTYPE 007）",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#e9e2d3",
+  "theme_color": "#1f5a45",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

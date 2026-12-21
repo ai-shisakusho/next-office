@@ -1,0 +1,23 @@
+{
+  "name": "next-office",
+  "version": "0.4.6",
+  "description": "小さなIT企業を経営し、社員を育てるブラウザゲーム（AI試作所 PROTOTYPE 007）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "build:pages": "tsc -p . && vite build --mode pages",
+    "preview": "vite preview",
+    "test": "tsx sim/regression.ts",
+    "sim": "tsx sim/sim.ts"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@fontsource/dotgothic16": "^5.3.2",
+    "@fontsource/zen-kaku-gothic-new": "^5.3.2",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  },
+  "private": true
+}

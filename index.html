@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXT OFFICE</title>
+<meta name="description" content="小さなIT企業の社長になって、社員と一緒に会社を育てるブラウザゲーム（AI試作所 PROTOTYPE 007）">
+<meta name="theme-color" content="#1f5a45">
+<link rel="icon" href="./favicon.ico" sizes="any">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<meta name="claude:search" content="小さなIT企業を1年間経営するターン制のブラウザゲーム。SES・受託開発の案件に社員を配置し、研修や採用、AI活用への投資を決めて会社を育てる。ドット絵風のオフィスで社員が働き、客先ボードや月末の帰社日で成長が見える。経営シミュレーション、箱庭ゲームの一種。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+<header id="top"><div class="brand"><b>NEXT OFFICE</b></div></header>
+<main id="main">
+  <section id="stage"><canvas id="office" class="office" aria-label="オフィス。社員をタップすると詳細が開きます"></canvas><div id="roster" aria-label="社員の様子"></div></section>
+  <section id="side">
+    <nav id="tabs" aria-label="メニュー"></nav>
+    <div id="panel"></div>
+  </section>
+</main>
+<div id="advanceBar"><button id="advance" disabled>読み込み中…</button></div>
+<div id="modal" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
