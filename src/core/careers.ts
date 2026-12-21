@@ -77,7 +77,7 @@ export function nextYear(s: GameState): boolean {
   for (const k of ['bonus', 'legacyRecord']) delete s.flags[k];
   for (const k of Object.keys(s.flags)) if (k.startsWith('seenJobs') || k.startsWith('rkh_') || k.startsWith('cd_') || k.startsWith('yr_')) delete s.flags[k];
   for (const e of s.employees) { e.startTech = e.tech; e.salary = Math.round(e.salary * (1 + YEARLY.raise * (s.realGrowth ? 0.5 : 1)) / 1000) * 1000; addStory(s, e, `${s.year}年目の春を迎えた`); }
-  s.notes = []; s.pendingCosts = []; s.hired = [];
+  s.notes = []; s.pendingCosts = []; s.hired = []; s.accepted = [];
   for (const p of s.pipeline) p.arrives = Math.max(0, p.arrives - 12); // 予告は新しい年度の月に読み替える
   note(s, '🌸', `${s.year}年目がはじまった。社員たちと、また1年。（定期昇給 +${(YEARLY.raise * (s.realGrowth ? 0.5 : 1) * 100).toFixed(1)}%・市場はさらに厳しく）`);
   genMonthly(s);

@@ -68,10 +68,12 @@ export function isValidState(s: unknown): s is GameState {
     else if (p.kind === 'contract') { if (!isStr(p.title, 30) || !['difficulty', 'quality'].every(k => isNum(p[k], 0, 100)) || !isInt(p.price, 1, 1e10) || !isInt(p.required, 1, 1e5) || !isInt(p.progress, 0, 2e5) || !isInt(p.deadline, -24, 24) || !isInt(p.overdue, 0, 24) || !isNum(p.penalty, 0, 0.5) || !oneOf(p.mode, ['speed', 'normal', 'quality']) || !(p.needLead === undefined || isNum(p.needLead, 0, 100))) return false; }
     else return false;
   }
-  for (const o of g.offers as Record<string, unknown>[]) {
-    if (!isId(o.id) || !oneOf(o.kind, ['ses', 'contract']) || !isStr(o.client, 20) || !oneOf(o.field, FIELDS) || !isNum(o.rate ?? o.price, 0, 1e9)) return false;
-    if (o.kind === 'contract' && (!isStr(o.title, 30) || !isNum(o.required, 0, 1e5) || !isNum(o.deadline, 0, 24) || !isNum(o.difficulty, 0, 100) || !(o.needLead === undefined || isNum(o.needLead, 0, 100)))) return false;
-    if (o.kind === 'ses' && !isNum(o.minTech, 0, 100)) return false;
+  for (const o of g.offers as Record<string, unknown>[]) if (!isOkOffer(o)) return false;
+  if (!arr(g.accepted, 20)) return false;
+  for (const a of g.accepted as Record<string, unknown>[]) {
+    if (!isId(a.projectId) || !a.offer || typeof a.offer !== 'object' || !isOkOffer(a.offer as Record<string, unknown>)) return false;
+    const pv = a.prev as Record<string, unknown> | undefined;
+    if (pv !== undefined && (!pv || typeof pv !== 'object' || !isId(pv.empId) || !okAssign(pv.assign))) return false;
   }
   for (const c of g.candidates as Record<string, unknown>[]) if (!isOkCand(c)) return false;
   for (const t of g.tray as Record<string, unknown>[]) {
@@ -93,11 +95,18 @@ export function isValidState(s: unknown): s is GameState {
   return isConsistent(s as GameState);
 }
 
+function isOkOffer(o: Record<string, unknown>): boolean {
+  if (!isId(o.id) || !oneOf(o.kind, ['ses', 'contract']) || !isStr(o.client, 20) || !oneOf(o.field, FIELDS) || !isNum(o.rate ?? o.price, 0, 1e9)) return false;
+  if (o.kind === 'contract' && (!isStr(o.title, 30) || !isNum(o.required, 0, 1e5) || !isNum(o.deadline, 0, 24) || !isNum(o.difficulty, 0, 100) || !(o.needLead === undefined || isNum(o.needLead, 0, 100)))) return false;
+  if (o.kind === 'ses' && !isNum(o.minTech, 0, 100)) return false;
+  return true;
+}
 /** 社員・案件・決裁の関係が矛盾していないか */
 function isConsistent(s: GameState): boolean {
   const empIds = new Set(s.employees.map(e => e.id)), projIds = new Set(s.projects.map(p => p.id));
   const all = [...s.employees.map(e => e.id), ...s.projects.map(p => p.id), ...s.offers.map(o => o.id), ...s.candidates.map(c => c.id), ...s.pipeline.map(p => p.id)];
   if (!s.hired.every(h => empIds.has(h.empId))) return false;
+  if (!s.accepted.every(a => projIds.has(a.projectId) && !s.offers.some(o => o.id === a.offer.id))) return false;
   if (new Set(all).size !== all.length) return false; // IDの重複
   if (s.employees.length > s.seats) return false;
   for (const e of s.employees) {

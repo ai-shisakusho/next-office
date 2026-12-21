@@ -5,7 +5,7 @@ import type { ChallengeId, Assignment, ContractProject, Employee, GameState, Mon
 import { newGame } from '../core/init';
 import { advance } from '../core/month';
 import { resolveTray } from '../core/events';
-import { setLessons, cancelHire, resetNonSes, setMode, setVacation, forecastAfterHire, forecastAfterInvest, autoAssign, dismissTutorial, markSeenJobs, forecastMonth, forecastCash, acceptOffer, canAdvance, canSes, endSesEarly, hire, invest, investCost, InvestKind, isArriving, Result, setAssign, setMentor, setPolicy } from '../core/actions';
+import { setLessons, cancelHire, resetNonSes, setMode, setVacation, forecastAfterHire, forecastAfterInvest, autoAssign, dismissTutorial, markSeenJobs, forecastMonth, forecastCash, acceptOffer, canAdvance, canSes, endSesEarly, hire, invest, investCost, InvestKind, isArriving, Result, setAssign, setMentor, setPolicy, cancelAccept, effTech } from '../core/actions';
 import { evaluate, relativeRank } from '../core/score';
 import { contractProjects, fmtMan, getEmp, getProject, laborCost, man, monthLabel, sesProjects, teamOf } from '../core/util';
 import * as Save from '../core/save';
@@ -27,6 +27,8 @@ const TABS: { id: Tab; label: string }[] = [
 
 let S: GameState | null = null;
 let tab: Tab = 'tray';
+/** 案件タブの表示：新着・受注中・予告 */
+let jobsView: 'new' | 'active' | 'pipe' = 'new';
 let selected: string | null = null;
 let advancing = false;
 let homeStop: (() => void) | null = null;
@@ -349,12 +351,18 @@ function estimateMonths(s: GameState, field: 'web' | 'biz', required: number) {
 function panelJobs(s: GameState): string {
   const ses = sesProjects(s), con = contractProjects(s);
   const cap = freeCapacity(s);
-  let h = `<h2>受注中の案件</h2>`;
-  if (!ses.length && !con.length) h += `<p class="muted">受注中の案件はありません。</p>`;
+  const acc = new Set(s.accepted.map(a => a.projectId));
+  const warn = (id: string) => (s.flags[`cw_${id}`] ? `<p class="small neg cutwarn">⚠️ <b>打ち切りの警告が来ています。</b>来月までに立て直さないと、契約を打ち切られます</p>` : '');
+  const cancelBtn = (id: string) => (acc.has(id) ? `<button class="ghost sm" data-act="cancelAccept" data-p="${esc(id)}">受注を取り消す</button>` : '');
+  const seg = (v: typeof jobsView, label: string, n: number) => `<button class="seg ${jobsView === v ? 'on' : ''}" data-act="jobsView" data-v="${v}">${label}<span class="cnt">${n}</span></button>`;
+  let h = `<div class="segs" role="tablist">${seg('new', '新着', s.offers.length)}${seg('active', '受注中', ses.length + con.length)}${seg('pipe', '予告', s.pipeline.length)}</div>`;
+  if (jobsView === 'active') {
+  if (!ses.length && !con.length) h += `<p class="muted">受注中の案件はありません。「新着」から選びましょう。</p>`;
   h += ses.map(p => { const e = getEmp(s, p.assignee); return `<article class="card job ses">
     <div class="jt"><span class="kind">SES</span><b>${esc(p.client)}</b><span class="price">月${fmtMan(p.rate)}</span></div>
     <p class="muted small">${FIELD_LABEL[p.field]}・必要技術 ${p.minTech}・継続 ${p.months}か月・更新まで ${Math.max(0, p.monthsToRenew)}か月${e?.cert ? `・資格手当 +${e.cert * man(CONFIG.cert.sesBonus)}万` : ''}${p.clientSat >= 75 ? '・<b class="pos">次の更新で単価交渉できそう</b>' : ''}</p>
     <div class="row">${e ? `${ava(e)}<span>${esc(e.name)}</span>` : ''}<label class="grow">顧客満足 <b>${r0(p.clientSat)}</b>${bar(p.clientSat, p.clientSat < 45 ? 'bad' : 'good')}</label></div>
+    ${warn(p.id)}${acc.has(p.id) ? `<div class="row end">${cancelBtn(p.id)}</div>` : ''}
   </article>`; }).join('');
   h += con.map(p => { const team = teamOf(s, p.id); const pct = Math.min(100, (p.progress / p.required) * 100); return `<article class="card job con">
     <div class="jt"><span class="kind c">受託</span><b>${esc(p.title)}</b><span class="price">${fmtMan(p.price)}</span></div>
@@ -362,12 +370,15 @@ function panelJobs(s: GameState): string {
     <label><span>進捗 <b>${r0(pct)}%</b> <small class="muted">（${p.progress}/${p.required}pt）</small></span>${bar(pct)}</label>
     <label><span>品質 <b>${r0(p.quality)}</b> <small class="muted">（いま完成するとお客さん「${completionResult(p).tier.label}」）</small></span>${bar(p.quality, p.quality < 55 ? 'bad' : 'good')}</label>
     ${previewHtml(s, p)}
-    <p class="small">担当：${team.length ? team.map(e => `${ava(e)}${esc(e.name.split(' ')[0])}`).join(' ') : '<span class="neg">未配置（社員タブで担当に設定）</span>'}</p>
+    ${warn(p.id)}
+    <div class="row members"><p class="small grow">担当：${team.length ? team.map(e => `${ava(e)}${esc(e.name.split(' ')[0])}`).join(' ') : '<span class="neg">未配置</span>'}</p><button class="sm" data-act="pickTeam" data-p="${esc(p.id)}">👥 メンバーを選ぶ</button>${cancelBtn(p.id)}</div>
     ${(() => { const l = teamLeader(team); if (!l) return team.length === 1 ? '<p class="small muted">1人で担当中（2人以上でリーダーが決まり、チーム力が上がる）</p>' : ''; const ch = teamChemistry(s, team); const known = team.every((a, i) => team.slice(i + 1).every(b => affKnown(s, a.id, b.id)));
       return `<p class="small">👑 リーダー：<b>${esc(l.name)}</b>（統率${r0(l.lead)}）・チーム力 <b>+${Math.round(leaderBonus(l).prod * 100)}%</b>・相性 ${known ? `${ch >= 0.5 ? '良い' : ch <= -0.5 ? 'いまいち' : 'ふつう'}` : 'まだ分からない'}</p>`; })()}
   </article>`; }).join('');
 
-  h += `<h2>新着の案件</h2><p class="muted small">候補は毎月入れ替わります。空いている社員の力：約${r0(cap.pts)}pt/月（${cap.free.length}名・リーダーや相性で変わります）</p>`;
+  }
+  if (jobsView === 'new') {
+  h += `<p class="muted small">候補は毎月入れ替わります。空いている社員の力：約${r0(cap.pts)}pt/月（${cap.free.length}名・リーダーや相性で変わります）</p>`;
   h += s.offers.map(o => {
     if (o.kind === 'ses') {
       const cands = s.employees.filter(e => e.assign.kind !== 'ses');
@@ -391,15 +402,20 @@ function panelJobs(s: GameState): string {
       <p class="small ${fit ? 'pos' : 'neg'}">${!est ? '空いている社員がいません' : `今の空き社員なら${est.min === est.max ? `約${est.min}` : `約${est.min}〜${est.max}`}か月で完成見込み${fit ? '' : '（納期に間に合わない恐れ）'}`}</p>
       ${late ? `<p class="small neg">今期の残り${left}か月では完成しない見込みです。未完成分は今期の売上になりません。</p>` : ''}
       ${o.needLead ? (() => { const best = [...s.employees].sort((a, b) => b.lead - a.lead)[0]; const okL = !!best && best.lead >= o.needLead!; return `<p class="small need ${okL ? 'pos' : 'neg'}">👑 <b>リーダー必須</b>：統率${o.needLead}以上の人が率いる2人以上のチームでないと、進みが4割落ちます。${best ? `いちばん統率が高いのは${esc(best.name)}さん（統率${r0(best.lead)}）${okL ? '。任せられます' : '。リーダーを育てるのが先かも'}` : ''}</p>`; })() : ''}
-      <div class="row"><span class="muted small">入金は検収（完成）時に一括</span><button data-act="accept" data-o="${esc(o.id)}">受注する</button></div>
+      <div class="row"><span class="muted small">入金は検収（完成）時に一括。受注するとメンバーを選ぶ画面が開きます</span><button data-act="accept" data-o="${esc(o.id)}">受注する</button></div>
     </article>`;
   }).join('');
+  if (!s.offers.length) h += `<p class="muted">今月の新着はもうありません。来月また届きます。</p>`;
+  h += `<p class="muted small">受注した月のうちなら、「受注中」から取り消せます。</p>`;
+  }
+  if (jobsView === 'pipe') {
   h += `<h2>先の予定</h2><p class="muted small">信頼している顧客から「そのうちお願いしたい」と相談が来ることがあります。届く月までに、技術力を上げたり人を空けたりして備えましょう。</p>`;
   h += s.pipeline.length ? s.pipeline.map(f => `<article class="card job pipe">
       <div class="jt"><span class="kind f">予告</span><b>${esc(f.title)}</b><span class="price">予算 約${fmtMan(f.price)}</span></div>
       <p class="small"><b>${monthLabel(f.arrives).m}月ごろ</b>に正式な依頼の見込み・${esc(f.client)}（${esc(f.source)}）</p>
       <p class="muted small">${FIELD_LABEL[f.field]}・難易度 ${f.difficulty}（技術${f.difficulty}前後の人がいると安心）・規模 ${f.required}pt・納期 ${f.deadline}か月</p>
     </article>`).join('') : '<p class="muted small">いまは予告されている案件はありません（顧客信頼が高いほど届きやすくなります）。</p>';
+  }
   return h;
 }
 
@@ -477,7 +493,7 @@ function onClick(ev: MouseEvent) {
   if (a !== 'select') ev.preventDefault();
   const s = S;
   switch (a) {
-    case 'tab': tab = el.dataset.v as Tab; if (tab === 'jobs' && s && !s.flags[`seenJobs${s.month}`]) { markSeenJobs(s); persist(); } renderAll(); if (el.closest('#tabs')) $('#panel').scrollTop = 0; return;
+    case 'tab': tab = el.dataset.v as Tab; if (tab === 'jobs' && s && !s.flags[`seenJobs${s.month}`]) { markSeenJobs(s); persist(); jobsView = s.offers.length ? 'new' : 'active'; } renderAll(); if (el.closest('#tabs')) $('#panel').scrollTop = 0; return;
     case 'assignOpen': showAssign(el.dataset.emp!); return;
     case 'assignSet': {
       if (!s) return; const v = el.dataset.v!; let a: Assignment;
@@ -499,8 +515,17 @@ function onClick(ev: MouseEvent) {
     case 'choose': if (s) { const toHire = el.dataset.item!.startsWith('rare_') && el.dataset.choice === 'meet'; resolveTray(s, el.dataset.item!, el.dataset.choice!); if (toHire) tab = 'hire'; persist(); renderAll(); } return;
     case 'accept': {
       if (!s) return; const sel = document.getElementById(`ses_${el.dataset.o}`) as HTMLSelectElement | null;
-      act(acceptOffer(s, el.dataset.o!, sel?.value)); return;
+      const o = s.offers.find(x => x.id === el.dataset.o); const r = acceptOffer(s, el.dataset.o!, sel?.value);
+      act(r);
+      if (r.ok && o?.kind === 'contract') { const p = s.projects[s.projects.length - 1]; if (p?.kind === 'contract') showTeamPicker(p.id, true); }
+      else if (r.ok) toast('受注しました（「受注中」で確認・今月中なら取り消せます）');
+      return;
     }
+    case 'jobsView': jobsView = el.dataset.v as typeof jobsView; renderAll(); $('#panel').scrollTop = 0; return;
+    case 'cancelAccept': if (s) { act(cancelAccept(s, el.dataset.p!)); toast('受注を取り消しました（新着に戻りました）'); } return;
+    case 'pickTeam': if (s) showTeamPicker(el.dataset.p!, false); return;
+    case 'teamOk': if (s) { applyTeamPicker(el.dataset.p!); } return;
+    case 'teamClose': closeModal(); renderAll(); return;
     case 'hire': {
       if (!s) return; const c = s.candidates.find(x => x.id === el.dataset.c); if (!c) return;
       const after = forecastAfterHire(s, c.id);
@@ -667,6 +692,50 @@ function showHelp() {
     </ul>
     ${FEEDBACK_URL ? `<h3>ご意見・ご要望</h3><p class="small"><a class="fb" href="${esc(FEEDBACK_URL)}" target="_blank" rel="noopener">ご意見フォームを開く</a></p>` : ''}
     <button class="big" data-act="cancel">閉じる</button>`, 'cancel');
+}
+
+// ---------- 受託のメンバーを選ぶ ----------
+function showTeamPicker(pid: string, justAccepted: boolean) {
+  const s = S!; const p = getProject(s, pid); if (!p || p.kind !== 'contract') return;
+  const rows = s.employees.filter(e => !isArriving(s, e)).sort((a, b) => (a.assign.kind === 'ses' ? 1 : 0) - (b.assign.kind === 'ses' ? 1 : 0) || effTech(b, p.field) - effTech(a, p.field)).map(e => {
+    const on = e.assign.kind === 'contract' && e.assign.projectId === p.id;
+    const ses = e.assign.kind === 'ses';
+    const fit = e.field === p.field;
+    const ft = fatigueTier(e);
+    return `<label class="pick ${ses ? 'dis' : ''}"><input type="checkbox" name="tm" value="${esc(e.id)}" ${on ? 'checked' : ''} ${ses ? 'disabled' : ''}>
+      ${ava(e)}<span class="pn"><b>${esc(e.name)}</b><small>${esc(GRADE_LABEL[e.grade])}・${ses ? '常駐中（選べません）' : `いま：${esc(assignLabel(s, e))}`}</small></span>
+      <span class="ps"><small>技術</small><b>${r0(e.tech)}</b>${fit ? '<i class="fit">得意分野</i>' : ''}</span>
+      <span class="ps pl"><small>統率</small><b>${r0(e.lead)}</b></span>
+      <span class="ps ${ft === 'tired' || ft === 'limit' ? 'neg' : ''}"><small>疲労</small><b>${FATIGUE_LABEL[ft]}</b></span></label>`;
+  }).join('');
+  openModal('team', `<h3>${justAccepted ? '受注しました。' : ''}「${esc(p.title)}」のメンバー</h3>
+    <p class="small muted">${esc(p.client)}・${FIELD_LABEL[p.field]}・残り ${Math.max(0, p.required - p.progress)}pt・納期 ${p.deadline}か月${p.needLead ? `・👑リーダーは統率${p.needLead}以上` : ''}</p>
+    <div class="picks">${rows}</div>
+    <p class="small tmsum" id="tmSum"></p>
+    <button class="big" data-act="teamOk" data-p="${esc(p.id)}">このメンバーにする</button>
+    <div class="row end">${justAccepted ? `<button class="ghost" data-act="cancelAccept" data-p="${esc(p.id)}">やっぱり取り消す</button>` : ''}<button class="ghost" data-act="teamClose">あとで決める</button></div>`, 'teamClose');
+  const sum = document.getElementById('tmSum')!;
+  const upd = () => {
+    const ids = [...document.querySelectorAll<HTMLInputElement>('.picks input[name=tm]:checked')].map(i => i.value);
+    const team = ids.map(id => getEmp(s, id)!).filter(Boolean);
+    if (!team.length) { sum.innerHTML = '<span class="neg">だれも選ばれていません（このままだと進みません）</span>'; return; }
+    const pts = contractPoints(s, p, team); const need = Math.max(0, p.required - p.progress);
+    const m = pts > 0 ? Math.ceil(need / pts) : 99; const l = teamLeader(team);
+    const lr = p.needLead && !leadReqOk(p, team) ? `<br><span class="neg">👑 リーダー条件（統率${p.needLead}以上）を満たしていません（進み −40%）</span>` : '';
+    sum.innerHTML = `${team.length}人・月 約${r0(pts)}pt → <b class="${m <= p.deadline ? 'pos' : 'neg'}">約${m}か月で完成見込み</b>（納期 ${p.deadline}か月）${l ? `・リーダー ${esc(l.name.split(' ')[0])}` : ''}${lr}`;
+  };
+  document.querySelectorAll('.picks input').forEach(i => i.addEventListener('change', upd)); upd();
+}
+function applyTeamPicker(pid: string) {
+  const s = S!; const ids = new Set([...document.querySelectorAll<HTMLInputElement>('.picks input[name=tm]:checked')].map(i => i.value));
+  let err = '';
+  for (const e of s.employees) {
+    const on = e.assign.kind === 'contract' && e.assign.projectId === pid;
+    if (ids.has(e.id) && !on) { const r = setAssign(s, e.id, { kind: 'contract', projectId: pid }); if (!r.ok) err = r.msg; }
+    else if (!ids.has(e.id) && on) setAssign(s, e.id, { kind: 'idle' });
+  }
+  closeModal(); persist(); renderAll();
+  toast(err || `メンバーを決めました（${ids.size}人）。外した人は待機になります`);
 }
 
 // ---------- 自慢する（Xの投稿画面を開くだけ。ゲームからは何も送らない） ----------

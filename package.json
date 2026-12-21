@@ -1,6 +1,6 @@
 {
   "name": "next-office",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "小さなIT企業を経営し、社員を育てるブラウザゲーム（AI試作所 PROTOTYPE 007）",
   "scripts": {
     "dev": "vite",

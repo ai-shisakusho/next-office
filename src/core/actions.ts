@@ -56,14 +56,34 @@ export function acceptOffer(s: GameState, offerId: string, empId?: string): Resu
     const r = canSes(s, e, o.minTech, o.field); if (!r.ok) return r;
     const p: SesProject = { id: uid(s, 'p'), kind: 'ses', client: o.client, field: o.field, minTech: o.minTech, rate: o.rate, renewEvery: CONFIG.ses.renewEvery, monthsToRenew: CONFIG.ses.renewEvery, clientSat: 60, assignee: e.id, months: 0 };
     s.projects.push(p);
+    s.accepted.push({ projectId: p.id, offer: o, prev: { empId: e.id, assign: e.assign } });
     e.assign = { kind: 'ses', projectId: p.id }; e.sesMonths = 0; e.memo.sesStart = Math.round(e.tech);
     if (e.mentorOf) e.mentorOf = null;
     note(s, '🚀', `${e.name}が${o.client}に参画（月${Math.round(o.rate / MAN)}万）`);
   } else {
-    s.projects.push({ id: uid(s, 'p'), kind: 'contract', client: o.client, title: o.title, field: o.field, difficulty: o.difficulty, price: o.price, required: o.required, progress: 0, quality: 70, deadline: o.deadline, overdue: 0, penalty: 0, premium: o.premium, mode: 'normal', ...(o.needLead ? { needLead: o.needLead } : {}) });
+    const pid = uid(s, 'p'); s.accepted.push({ projectId: pid, offer: o });
+    s.projects.push({ id: pid, kind: 'contract', client: o.client, title: o.title, field: o.field, difficulty: o.difficulty, price: o.price, required: o.required, progress: 0, quality: 70, deadline: o.deadline, overdue: 0, penalty: 0, premium: o.premium, mode: 'normal', ...(o.needLead ? { needLead: o.needLead } : {}) });
     note(s, '📝', `受託「${o.title}」を受注（${Math.round(o.price / MAN)}万）`);
   }
   s.offers = s.offers.filter(x => x.id !== offerId);
+  return ok;
+}
+
+/** 今月受注した案件を取り消す（翌月に進むまでなら、何も起きなかったことにできる） */
+export function cancelAccept(s: GameState, projectId: string): Result {
+  const x = ended(s); if (x) return x;
+  const a = s.accepted.find(r => r.projectId === projectId); if (!a) return ng('今月受注した案件ではないため取り消せません');
+  const p = getProject(s, projectId); if (!p) return ng('案件が見つかりません');
+  for (const e of s.employees) if ((e.assign.kind === 'contract' || e.assign.kind === 'ses') && e.assign.projectId === p.id) {
+    e.assign = a.prev && a.prev.empId === e.id && (a.prev.assign.kind !== 'contract' || getProject(s, a.prev.assign.projectId)) ? a.prev.assign : { kind: 'idle' };
+    if (p.kind === 'ses') e.sesMonths = 0;
+  }
+  s.projects = s.projects.filter(q => q.id !== p.id);
+  s.accepted = s.accepted.filter(r => r !== a);
+  s.offers.push(a.offer);
+  const name = a.offer.kind === 'ses' ? a.offer.client : a.offer.title;
+  s.notes = s.notes.filter(n => !n.text.includes(a.offer.kind === 'ses' ? `に参画（月` : `受託「${name}」を受注`) || !n.text.includes(name));
+  pruneTray(s);
   return ok;
 }
 

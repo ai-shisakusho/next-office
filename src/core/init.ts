@@ -36,7 +36,7 @@ export function newGame(company: string, seed: number, policy: PolicyId = 'stabl
     month: 0, year: 1, challenge, realGrowth: !!opts.realGrowth, lessons: !!opts.lessons, yearStartCash: cash, yearLog: [],
     cash, trust: CONFIG.startTrust + lv * PRESTIGE.trustPerLv, seats: CONFIG.seats[0], officeLevel: 0,
     aiTool: false, standards: 0, security: 0, policy, policyHistory: [{ month: 0, policy }],
-    employees: [], projects: [], offers: [], candidates: [], hired: [], pipeline: [], legacyPool: legacy.slice(0, 12), tray: [], history: [], pendingCosts: [], notes: [], bonusRevenue: 0,
+    employees: [], projects: [], offers: [], candidates: [], hired: [], accepted: [], pipeline: [], legacyPool: legacy.slice(0, 12), tray: [], history: [], pendingCosts: [], notes: [], bonusRevenue: 0,
     completed: 0, completedValue: 0, clientRevenue: {}, incidents: 0, departed: [], flags: {}, nextId: 1, over: null,
   };
   if (lv) s.flags.prestigeLv = lv;

@@ -1,4 +1,4 @@
-export const APP_VERSION = '0.4.6';
+export const APP_VERSION = '0.4.7';
 // ゲームバランス用の調整値。すべて仮設定。変更時は docs/balance-log.md に記録する。
 // 金額は円の整数。
 export const MAN = 10000;
@@ -67,6 +67,8 @@ export const CONFIG = {
   pipelineMax: 3,
   contractPriceFactor: 0.9, // 受託の強さの調整（v0.2.9 で 1.0 → 0.9）
   fatigue: { ses: 3, sesStable: 2, contract: 6, crunch: 6, training: -6, internal: -4, idle: -12, rest: -22 },
+  // お客さんからの打ち切り：この値を下回ると警告、翌月も下回ったままなら打ち切り。ok 以上で警告解除
+  cutoff: { ses: 30, sesOk: 40, contract: 40, contractOk: 50 },
   warnFatigue: 72,
   warnSat: 32,
   quitChance: 0.55,

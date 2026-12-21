@@ -102,6 +102,36 @@ export function advance(s: GameState): MonthLog | null {
     }
   }
 
+  // 2.5) お客さんからの打ち切り：満足（品質）が低いと、まず警告。翌月も低いままなら打ち切られる
+  for (const p of [...s.projects]) {
+    if ((p as ContractProject & { done?: boolean }).done) continue;
+    const low = p.kind === 'ses' ? p.clientSat < C.cutoff.ses : p.quality < C.cutoff.contract;
+    const ok2 = p.kind === 'ses' ? p.clientSat >= C.cutoff.sesOk : p.quality >= C.cutoff.contractOk;
+    const k = `cw_${p.id}`;
+    const name = p.kind === 'ses' ? p.client : `「${p.title}」の${p.client}`;
+    if (low && !s.flags[k]) {
+      s.flags[k] = 1;
+      note(s, '⚠️', p.kind === 'ses'
+        ? `${p.client}から「このままでは契約を打ち切らざるをえない」と連絡（顧客満足 ${Math.round(p.clientSat)}）。来月までに立て直さないと打ち切られます`
+        : `${name}から「品質に不安がある。このままなら契約を見直す」と連絡（品質 ${Math.round(p.quality)}）。来月までに品質を上げないと打ち切られます`);
+    } else if (low && s.flags[k]) {
+      delete s.flags[k];
+      s.trust = clamp(s.trust - (p.kind === 'ses' ? 3 : 5));
+      if (p.kind === 'ses') {
+        const e = getEmp(s, p.assignee);
+        if (e) { e.sat = clamp(e.sat - 4); addStory(s, e, `${p.client}から契約を打ち切られた`); }
+        endSes(s, p);
+        note(s, '💔', `${p.client}から契約を打ち切られた（顧客信頼 −3）。${e?.name ?? ''}が帰社`);
+      } else {
+        const team = teamOf(s, p.id);
+        team.forEach(e => { e.sat = clamp(e.sat - 5); addStory(s, e, `「${p.title}」の品質が届かず、契約を打ち切られた`); });
+        for (const e of team) e.assign = { kind: 'idle' };
+        s.projects = s.projects.filter(q => q.id !== p.id);
+        note(s, '💔', `${name}から契約を打ち切られた（品質 ${Math.round(p.quality)}・顧客信頼 −5・入金なし）`);
+      }
+    } else if (s.flags[k] && ok2) { delete s.flags[k]; note(s, '😮‍💨', `${name}との関係を立て直した。打ち切りの心配はなくなった`); }
+  }
+
   // 3) 成長・疲労・満足
   let trainees = 0, certStudents = 0;
   const sup = officeSupporter(s);
@@ -283,7 +313,7 @@ export function advance(s: GameState): MonthLog | null {
   s.history.push(log);
 
   // 7) 次の月へ
-  s.notes = []; s.pendingCosts = []; s.bonusRevenue = 0; s.hired = [];
+  s.notes = []; s.pendingCosts = []; s.bonusRevenue = 0; s.hired = []; s.accepted = [];
   if (s.flags.bugfix) { s.pendingCosts.push({ label: '納品後の不具合対応', amount: s.flags.bugfix }); delete s.flags.bugfix; }
   s.month++;
   if (s.cash < 0) s.over = { reason: 'bankrupt' };

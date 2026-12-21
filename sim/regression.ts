@@ -740,5 +740,41 @@ const goodTeam = (s: GameState, seed: number) => {
     const t = sh.empShareText(s, e) + sh.companyShareText(s, 80); ok('自慢：記録のない入社時の値は出さない', !t.includes('入社したときの技術力') && !t.includes('70→'), t.split('\n')[1]); }
 }
 
+{
+  // 受注の取り消し・お客さんからの打ち切り
+  const act = require('../src/core/actions') as typeof import('../src/core/actions');
+  const ini = require('../src/core/init') as typeof import('../src/core/init');
+  // 受託：同じ月なら取り消せて、新着に戻る
+  { const s = newGame('T', 9700); s.tray = []; const o = ini.genContractOffer(s); s.offers.push(o);
+    acceptOffer(s, o.id); const p = s.projects[s.projects.length - 1]; const e = s.employees.find(x => x.assign.kind !== 'ses')!;
+    setAssign(s, e.id, { kind: 'contract', projectId: p.id });
+    ok('受注の取り消し：保存データの検査を通る（受注直後）', isValidState(clone(s)));
+    const r = act.cancelAccept(s, p.id);
+    ok('受注の取り消し：受託を取り消せる', r.ok && !s.projects.some(x => x.id === p.id) && s.offers.some(x => x.id === o.id));
+    ok('受注の取り消し：担当者は待機に戻る', e.assign.kind === 'idle');
+    ok('受注の取り消し：保存データの検査を通る', isValidState(clone(s)));
+    acceptOffer(s, o.id); const p2 = s.projects[s.projects.length - 1]; advance(s);
+    ok('受注の取り消し：翌月になったら取り消せない', !act.cancelAccept(s, p2.id).ok); }
+  // SES：取り消すと、その人は前の担当に戻る
+  { const s = newGame('T', 9710); s.tray = []; const o = ini.genSesOffer(s); const c = addContract(s, 500, 0);
+    const e = s.employees.find(x => x.assign.kind !== 'ses')!; o.field = e.field; o.minTech = 10; s.offers.push(o);
+    setAssign(s, e.id, { kind: 'contract', projectId: c.id });
+    acceptOffer(s, o.id, e.id); const p = s.projects.find(x => x.kind === 'ses' && x.assignee === e.id)!;
+    act.cancelAccept(s, p.id);
+    ok('受注の取り消し：SESの人は前の担当（受託）に戻る', e.assign.kind === 'contract' && e.assign.projectId === c.id && isValidState(clone(s))); }
+  // 打ち切り：警告 → 翌月も低いままなら打ち切り
+  { const s = newGame('T', 9720); s.tray = []; const p = s.projects.find(x => x.kind === 'ses') as SesProjectT; const e = s.employees.find(x => x.id === p.assignee)!;
+    p.clientSat = 5; p.monthsToRenew = 9; advance(s); s.tray = [];
+    ok('打ち切り：まず警告が来る', !!s.flags[`cw_${p.id}`] && s.projects.some(x => x.id === p.id));
+    p.clientSat = 5; advance(s); s.tray = [];
+    ok('打ち切り：翌月も低いままなら打ち切られる', !s.projects.some(x => x.id === p.id) && e.assign.kind !== 'ses' && isValidState(clone(s))); }
+  { const s = newGame('T', 9730); s.tray = []; const p = s.projects.find(x => x.kind === 'ses') as SesProjectT;
+    p.clientSat = 5; p.monthsToRenew = 9; advance(s); s.tray = []; p.clientSat = 70; advance(s);
+    ok('打ち切り：立て直せば警告が消える', !s.flags[`cw_${p.id}`] && s.projects.some(x => x.id === p.id)); }
+  { const s = newGame('T', 9740); s.tray = []; const c = addContract(s, 5000, 10); const e = s.employees.find(x => x.assign.kind !== 'ses')!;
+    setAssign(s, e.id, { kind: 'contract', projectId: c.id }); c.quality = 10; advance(s); s.tray = []; c.quality = 10; advance(s);
+    ok('打ち切り：受託も品質が低いままだと打ち切られる（入金なし）', !s.projects.some(x => x.id === c.id) && e.assign.kind === 'idle' && isValidState(clone(s))); }
+}
+
 console.log(`回帰テスト：${pass}件成功 / ${fail}件失敗`);
 if (fail) process.exit(1);

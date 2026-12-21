@@ -167,6 +167,7 @@ export interface GameState {
   offers: Offer[];
   candidates: Candidate[];
   hired: { empId: string; cand: Candidate }[]; // 今月採用を決めた人（月内なら取り消せる）
+  accepted: { projectId: string; offer: Offer; prev?: { empId: string; assign: Assignment } }[]; // 今月受注した案件（月内なら取り消せる）
   pipeline: Pipeline[];
   legacyPool: LegacyChar[]; // 前のプレイで活躍した社員（転生して現れることがある）
   tray: TrayItem[];

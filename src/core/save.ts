@@ -25,6 +25,7 @@ export function load(): LoadResult {
       const g = s as unknown as Record<string, unknown>;
       if (g.bonusRevenue === undefined) g.bonusRevenue = 0;
       if (g.hired === undefined) g.hired = [];
+      if (g.accepted === undefined) g.accepted = [];
       if (g.year === undefined) g.year = 1;
       if (g.realGrowth === undefined) g.realGrowth = false;
       if (g.lessons === undefined) g.lessons = false;
