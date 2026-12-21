@@ -48,7 +48,7 @@ export function boot() {
     else showStart();
   };
   if (hot?.ready) hot.ready(start); else start();
-  startOffice($('#office') as HTMLCanvasElement, () => S, () => ({ selected }), id => { selected = id; tab = 'staff'; renderAll(); scrollPanel(); });
+  startOffice($('#office') as HTMLCanvasElement, () => S, () => ({ selected }), id => { showEmp(id); renderAll(); });
   document.addEventListener('click', onClick);
   document.addEventListener('change', onChange);
   document.addEventListener('keydown', e => { const m = $('#modal'); if (e.key === 'Escape' && !m.hidden) { if (m.dataset.kind === 'confirm') closeModal(); else if (m.dataset.close) (m.querySelector('.sheet > .x') as HTMLElement | null)?.click(); } });
@@ -58,7 +58,15 @@ export function boot() {
 
 let saveWarned = false;
 function persist() { if (S && !Save.save(S) && !saveWarned) { saveWarned = true; toast('このブラウザに保存できませんでした（プライベートモード等）。閉じると進行が消えます'); } }
-function act(r: Result) { if (!r.ok) toast(r.msg); persist(); renderAll(); }
+function act(r: Result) { if (!r.ok) toast(r.msg); persist(); renderAll(); refreshEmp(); }
+/** 社員の詳細（一覧から開くポップアップ） */
+let empOpen: string | null = null;
+function showEmp(id: string) {
+  const s = S!; const e = getEmp(s, id); if (!e) return;
+  empOpen = id; selected = id;
+  openModal('emp', staffCard(s, e, true), 'empClose');
+}
+function refreshEmp() { if (empOpen && $('#modal').dataset.kind === 'emp') { const sc = ($('#modal .sheet') as HTMLElement)?.scrollTop ?? 0; showEmp(empOpen); const sh = $('#modal .sheet') as HTMLElement; if (sh) sh.scrollTop = sc; } }
 
 // ---------- 全体描画 ----------
 function renderAll() {
@@ -84,8 +92,9 @@ function renderTop() {
 
 function renderRoster() {
   const s = S!;
-  $('#roster').innerHTML = s.employees.map(e => `<button class="mate k-${isArriving(s, e) ? 'arriving' : e.assign.kind} ${e.id === selected ? 'on' : ''} ${e.warned ? 'warned' : ''}" data-act="pick" data-emp="${esc(e.id)}">
-    ${ava(e)}<span class="mt"><b>${esc(e.name.split(' ')[1] ?? e.name)}</b><small>${esc(assignLabel(s, e))}</small></span><span class="say">${esc(e.quote)}</span></button>`).join('');
+  const last = s.history[s.history.length - 1];
+  $('#roster').innerHTML = `<h3 class="rh">社員の近況</h3><div class="mates">` + s.employees.map(e => `<button class="mate k-${isArriving(s, e) ? 'arriving' : e.assign.kind} ${e.id === selected ? 'on' : ''} ${e.warned ? 'warned' : ''}" data-act="pick" data-emp="${esc(e.id)}">
+    ${ava(e)}<span class="mt"><b>${esc(e.name.split(' ')[1] ?? e.name)}</b><small>${esc(assignLabel(s, e))}</small></span><span class="say">${esc(e.quote)}</span></button>`).join('') + `</div>${last?.lines.length ? `<div class="news"><h3 class="rh">先月のできごと</h3><ul>${last.lines.slice(0, 4).map(l => `<li><span>${esc(l.icon)}</span>${esc(l.text)}</li>`).join('')}</ul></div>` : ''}`;
 }
 
 function renderTabs() {
@@ -142,15 +151,13 @@ function panelTray(s: GameState): string {
   const idleN = s.employees.filter(e => e.assign.kind === 'idle' && !isArriving(s, e)).length;
   if (s.month <= 1 && !s.flags.tutorialDone) {
     const steps: [boolean, string][] = [
-      [!s.tray.length, s.tray.length ? `下の<b>決裁カード</b>から、それぞれ1つ選ぶ（あと${s.tray.length}件）` : '決裁カードをすべて選んだ'],
-      [!idleN, idleN ? `<a href="#" data-act="tab" data-v="staff">社員タブ</a>で待機中の${idleN}名の担当を決める。迷ったら <button class="inline" data-act="auto">おまかせ配置</button>` : '全員の担当が決まった'],
-      [!!s.flags[`seenJobs${s.month}`], `<a href="#" data-act="tab" data-v="jobs">案件タブ</a>で新しい仕事を見てみる（受けるかは自由）`],
-      [false, `右下の<b>「${monthLabel(s.month + 1).m}月へ進む」</b>を押す`],
+      [!s.tray.length, s.tray.length ? `決裁を選ぶ（あと${s.tray.length}件）` : '決裁を選んだ'],
+      [!idleN, idleN ? `<a href="#" data-act="tab" data-v="staff">待機${idleN}名の担当</a>を決める <button class="inline" data-act="auto">おまかせ</button>` : '担当が決まった'],
+      [!!s.flags[`seenJobs${s.month}`], `<a href="#" data-act="tab" data-v="jobs">案件</a>を見る`],
+      [false, `「${monthLabel(s.month + 1).m}月へ進む」`],
     ];
-    h += `<div class="card guide"><div class="gh"><h3>今月やること</h3><button class="ghost sm" data-act="tutorialDone">ガイドを閉じる</button></div>
-      <ol class="steps">${steps.map(([d, t]) => `<li class="${d ? 'done' : ''}">${t}</li>`).join('')}</ol>
-      ${s.month === 0 ? `<p class="small"><b>今の会社の状態</b>：${companyStatus(s)}</p>` : ''}
-      <p class="muted small">オフィスの社員をタップすると詳細が開きます。壁の客先ボードは、お客さん先に常駐している社員です。</p></div>`;
+    h += `<div class="guide2"><b>今月やること</b><ol class="chk">${steps.map(([d, t]) => `<li class="${d ? 'done' : ''}">${t}</li>`).join('')}</ol><button class="gx" data-act="tutorialDone" aria-label="ガイドを閉じる">×</button>
+      ${s.month === 0 ? `<details class="gst"><summary>今の会社の状態</summary><p class="small">${companyStatus(s)}</p><p class="muted small">オフィスの社員をタップすると詳細が開きます。壁の客先ボードは、お客さん先に常駐している社員です。</p></details>` : ''}</div>`;
   }
   if (!s.tray.length) h += `<div class="card done"><h3>今月の決裁はすべて完了</h3><p class="muted">担当や案件を見直したら、右下のボタンで次の月へ進みましょう。</p></div>`;
   else h += `<div class="sec" id="trayTop"><h2>今月の決裁</h2><span>あと${s.tray.length}件。すべて選ぶと次の月へ進めます</span></div>`;
@@ -232,27 +239,26 @@ function previewHtml(s: GameState, p: ContractProject) {
 function panelStaff(s: GameState): string {
   const idleN = s.employees.filter(e => kindOf(s, e) === 'idle').length;
   const nonSes = s.employees.filter(e => kindOf(s, e) !== 'ses' && kindOf(s, e) !== 'arriving').length;
-  let h = `<div class="staffbar"><p class="muted small">受託・社内業務は毎月そのまま続きます（研修は1か月で終了）。<a href="#" data-act="help">ステータスの見かた</a></p>
+  let h = `<div class="staffbar"><p class="muted small">担当は翌月もそのまま続きます（研修は1か月）。カードを押すと詳しく見られます。<a href="#" data-act="help">見かた</a></p>
     <div class="bulkbtns">${idleN ? `<button data-act="auto" class="autoBtn">おまかせ配置（待機${idleN}名）</button>` : ''}
     ${nonSes ? `<button class="ghost sm" data-act="reAuto">全員おまかせし直す</button><button class="ghost sm" data-act="resetIdle">SES以外を待機に</button><button class="ghost sm" data-act="bulk">まとめて設定</button>` : ''}</div></div>`;
   const card = (e: Employee) => staffCard(s, e);
-  const sel = s.employees.find(e => e.id === selected);
-  if (sel) h += `<div class="grp g-sel"><h3>選択中</h3>${card(sel)}</div>`;
-  const rest = (k: Kind[]) => s.employees.filter(e => e.id !== selected && k.includes(kindOf(s, e)));
+  const rest = (k: Kind[]) => s.employees.filter(e => k.includes(kindOf(s, e)));
   for (const p of contractProjects(s)) {
-    const list = teamOf(s, p.id).filter(e => e.id !== selected && !isArriving(s, e));
-    h += `<div class="grp g-contract"><h3><span class="tag">受託</span>${esc(p.title)}<small>進捗 ${r0(Math.min(100, p.progress / p.required * 100))}%</small></h3>${previewHtml(s, p)}${list.map(card).join('') || '<p class="muted small">（担当者なし）</p>'}</div>`;
+    const list = teamOf(s, p.id).filter(e => !isArriving(s, e));
+    h += `<div class="grp g-contract"><h3><span class="tag">受託</span>${esc(p.title)}<small>進捗 ${r0(Math.min(100, p.progress / p.required * 100))}%</small></h3>${previewHtml(s, p)}<div class="cards">${list.map(card).join('') || '<p class="muted small">（担当者なし）</p>'}</div></div>`;
   }
   const groups: [string, string, Kind[]][] = [['g-training', '研修・資格', ['training']], ['g-internal', '社内（社内業務・待機・休職）', ['idle', 'internal', 'rest']], ['g-ses', '常駐（SES）', ['ses']], ['g-arriving', '入社予定', ['arriving']]];
   for (const [cls, title, kinds] of groups) {
     const list = rest(kinds).sort((a, b) => kinds.indexOf(kindOf(s, a)) - kinds.indexOf(kindOf(s, b)));
-    if (list.length) h += `<div class="grp ${cls}"><h3><span class="tag">${title.split('（')[0]}</span>${title.includes('（') ? `<small>${title.slice(title.indexOf('（'))}</small>` : ''}</h3>${list.map(card).join('')}</div>`;
+    if (list.length) h += `<div class="grp ${cls}"><h3><span class="tag">${title.split('（')[0]}</span>${title.includes('（') ? `<small>${title.slice(title.indexOf('（'))}</small>` : ''}</h3><div class="cards">${list.map(card).join('')}</div></div>`;
   }
   return h;
 }
 
-function staffCard(s: GameState, e: Employee): string {
-  const open = e.id === selected;
+function staffCard(s: GameState, e: Employee, full = false): string {
+  if (!full) return staffCompact(s, e);
+  const open = true;
   const k = kindOf(s, e);
   const arriving = k === 'arriving';
   const onSes = k === 'ses';
@@ -303,6 +309,28 @@ function staffCard(s: GameState, e: Employee): string {
   </article>`;
 }
 
+/** 一覧用のコンパクトな社員カード（顔・名前・セリフ・成長・担当・健康を優先） */
+function staffCompact(s: GameState, e: Employee): string {
+  const k = kindOf(s, e); const ft = fatigueTier(e);
+  const g = s.history[s.history.length - 1]?.growth.find(x => x.id === e.id);
+  const d = g ? g.dTech : 0;
+  const sat = e.sat >= 65 ? ['😊', '満足', 'good'] : e.sat >= 40 ? ['🙂', 'ふつう', 'mid'] : ['😟', '不満', 'bad'];
+  const assign = k === 'arriving'
+    ? (s.hired.some(h => h.empId === e.id) ? `<button class="ghost sm danger" data-act="cancelHire" data-emp="${esc(e.id)}">採用を取り消す</button>` : '<span class="muted small">来月入社</span>')
+    : k === 'ses' ? `<span class="asg ses">常駐：${esc(assignLabel(s, e).replace('常駐：', ''))}</span>`
+    : `<button class="asg ${e.assign.kind === 'idle' ? 'idle' : ''}" data-act="assignOpen" data-emp="${esc(e.id)}">${e.assign.kind === 'idle' ? '担当を決める' : esc(assignLabel(s, e))}<span>›</span></button>`;
+  return `<article class="card emp cmp k-${k} ${e.warned ? 'warned' : ''}" id="emp_${esc(e.id)}">
+    <header data-act="select" data-emp="${esc(e.id)}">
+      <span class="bigava">${ava(e)}</span>
+      <div class="who"><b class="nm">${esc(e.name)}</b><span class="chips"><i>${GRADE_LABEL[e.grade]}</i><i>${FIELD_LABEL[e.field]}</i>${e.titles.length || e.mastery ? `<i class="star">${e.mastery ? '👑' : '★'}${e.titles.length + (e.mastery ? 1 : 0)}</i>` : ''}${e.warned ? '<i class="warnc">面談</i>' : ''}</span></div>
+      <span class="det">詳しく ›</span>
+    </header>
+    <p class="quote bubble">${esc(e.quote || '…')}</p>
+    <div class="botrow"><div class="stline"><span class="gt"><small>技術</small><b>${r0(e.tech)}</b>${d >= 0.5 ? `<em class="up">▲${r0(d)}</em>` : ''}</span><span class="st ft-${ft}">${FATIGUE_LABEL[ft]}</span><span class="st s-${sat[2]}">${sat[0]} ${sat[1]}</span>${e.vacation ? '<span class="st">有給</span>' : ''}</div>
+    <div class="asgrow">${assign}</div></div>
+  </article>`;
+}
+
 // 担当ごとの効果（この社員の場合の見込み）
 interface Opt { v: string; name: string; effect: string; luck: string; good?: string; cost?: string }
 function assignOptions(s: GameState, e: Employee): Opt[] {
@@ -336,11 +364,13 @@ function showAssign(empId: string) {
   const s = S!; const e = getEmp(s, empId); if (!e) return;
   const cur = assignValue(e.assign);
   openModal('assign', `<div class="ah">${ava(e)}<div><h2>${esc(e.name)}さんの担当</h2><p class="muted small">${GRADE_LABEL[e.grade]}・${TRAIT_LABEL[e.trait]}・技術${r0(e.tech)}・疲労${r0(e.fatigue)}（${FATIGUE_LABEL[fatigueTier(e)]}）</p></div></div>
-    <ul class="opts">${assignOptions(s, e).map(o => `<li><button class="opt k-${o.v.startsWith('c:') ? 'contract' : o.v.startsWith('tr:') ? 'training' : o.v} ${o.v === cur ? 'on' : ''}" data-act="assignSet" data-emp="${esc(e.id)}" data-v="${esc(o.v)}">
+    ${(() => { const opts = assignOptions(s, e);
+      const grp: [string, (v: string) => boolean][] = [['受託', v => v.startsWith('c:')], ['研修・資格', v => v.startsWith('tr:')], ['社内業務・待機・休養', v => !v.startsWith('c:') && !v.startsWith('tr:')]];
+      return grp.map(([t, f]) => { const os = opts.filter(o => f(o.v)); return os.length ? `<h3 class="og">${t}</h3><ul class="opts">${os.map(o => `<li><button class="opt k-${o.v.startsWith('c:') ? 'contract' : o.v.startsWith('tr:') ? 'training' : o.v} ${o.v === cur ? 'on' : ''}" data-act="assignSet" data-emp="${esc(e.id)}" data-v="${esc(o.v)}">
       <b>${esc(o.name)}${o.cost ? `<em>${o.cost}</em>` : ''}${o.v === cur ? '<em class="cur">いまの担当</em>' : ''}</b>
       <span>${esc(o.effect)}</span>
       ${o.good ? `<span class="good">★ 向いている：${esc(o.good)}</span>` : ''}
-      <span class="luck">✨ たまに：${esc(o.luck)}</span></button></li>`).join('')}</ul>
+      <span class="luck">✨ たまに：${esc(o.luck)}</span></button></li>`).join('')}</ul>` : ''; }).join(''); })()}
     <p class="muted small">SESへの参画は「案件」タブから。受託・社内業務は翌月以降もそのまま続きます。研修・資格の勉強は1か月で終わり、待機に戻ります。</p>`, 'cancel');
 }
 
@@ -377,7 +407,7 @@ function panelJobs(s: GameState): string {
   let h = `<div class="segs" role="tablist">${seg('new', '新着', s.offers.length)}${seg('active', '受注中', ses.length + con.length)}${seg('pipe', '予告', s.pipeline.length)}</div>`;
   if (jobsView === 'active') {
   if (!ses.length && !con.length) h += `<p class="muted">受注中の案件はありません。「新着」から選びましょう。</p>`;
-  h += ses.map(p => { const e = getEmp(s, p.assignee); return `<article class="card job ses">
+  h += '<div class="cards jobs">' + ses.map(p => { const e = getEmp(s, p.assignee); return `<article class="card job ses">
     <div class="jt"><span class="kind">SES</span><b>${esc(p.client)}</b><span class="price">月${fmtMan(p.rate)}</span></div>
     <p class="muted small">${FIELD_LABEL[p.field]}・必要技術 ${p.minTech}・継続 ${p.months}か月・更新まで ${Math.max(0, p.monthsToRenew)}か月${e?.cert ? `・資格手当 +${e.cert * man(CONFIG.cert.sesBonus)}万` : ''}${p.clientSat >= 75 ? '・<b class="pos">次の更新で単価交渉できそう</b>' : ''}</p>
     <div class="row">${e ? `${ava(e)}<span>${esc(e.name)}</span>` : ''}<label class="grow">顧客満足 <b>${r0(p.clientSat)}</b>${bar(p.clientSat, p.clientSat < 45 ? 'bad' : 'good')}</label></div>
@@ -393,12 +423,11 @@ function panelJobs(s: GameState): string {
     <div class="row members"><p class="small grow">担当：${team.length ? team.map(e => `${ava(e)}${esc(e.name.split(' ')[0])}`).join(' ') : '<span class="neg">未配置</span>'}</p><button class="sm" data-act="pickTeam" data-p="${esc(p.id)}">👥 メンバーを選ぶ</button>${cancelBtn(p.id)}</div>
     ${(() => { const l = teamLeader(team); if (!l) return team.length === 1 ? '<p class="small muted">1人で担当中（2人以上でリーダーが決まり、チーム力が上がる）</p>' : ''; const ch = teamChemistry(s, team); const known = team.every((a, i) => team.slice(i + 1).every(b => affKnown(s, a.id, b.id)));
       return `<p class="small">👑 リーダー：<b>${esc(l.name)}</b>（統率${r0(l.lead)}）・チーム力 <b>+${Math.round(leaderBonus(l).prod * 100)}%</b>・相性 ${known ? `${ch >= 0.5 ? '良い' : ch <= -0.5 ? 'いまいち' : 'ふつう'}` : 'まだ分からない'}</p>`; })()}
-  </article>`; }).join('');
-
+  </article>`; }).join('') + '</div>';
   }
   if (jobsView === 'new') {
   h += `<p class="muted small">候補は毎月入れ替わります。空いている社員の力：約${r0(cap.pts)}pt/月（${cap.free.length}名・リーダーや相性で変わります）</p>`;
-  h += s.offers.map(o => {
+  h += '<div class="cards jobs">' + s.offers.map(o => {
     if (o.kind === 'ses') {
       const cands = s.employees.filter(e => e.assign.kind !== 'ses');
       const okList = cands.filter(e => canSes(s, e, o.minTech, o.field).ok);
@@ -423,7 +452,7 @@ function panelJobs(s: GameState): string {
       ${o.needLead ? (() => { const best = [...s.employees].sort((a, b) => b.lead - a.lead)[0]; const okL = !!best && best.lead >= o.needLead!; return `<p class="small need ${okL ? 'pos' : 'neg'}">👑 <b>リーダー必須</b>：統率${o.needLead}以上の人が率いる2人以上のチームでないと、進みが4割落ちます。${best ? `いちばん統率が高いのは${esc(best.name)}さん（統率${r0(best.lead)}）${okL ? '。任せられます' : '。リーダーを育てるのが先かも'}` : ''}</p>`; })() : ''}
       <div class="row"><span class="muted small">入金は検収（完成）時に一括。受注するとメンバーを選ぶ画面が開きます</span><button data-act="accept" data-o="${esc(o.id)}">受注する</button></div>
     </article>`;
-  }).join('');
+  }).join('') + '</div>';
   if (!s.offers.length) h += `<p class="muted">今月の新着はもうありません。来月また届きます。</p>`;
   h += `<p class="muted small">受注した月のうちなら、「受注中」から取り消せます。</p>`;
   }
@@ -444,13 +473,13 @@ function panelHire(s: GameState): string {
   const full = s.employees.length >= s.seats;
   const decided = s.hired.map(h => { const e = getEmp(s, h.empId); return e ? `<div class="card hired">${ava(e)}<span><b>${esc(e.name)}</b>（来月入社・採用費 ${fmtMan(h.cand.hireCost)}）</span><button class="ghost danger" data-act="cancelHire" data-emp="${esc(e.id)}">取り消す</button></div>` : ''; }).join('');
   return (decided ? `<h2>今月採用を決めた人</h2><p class="muted small">今月中なら取り消せます（採用費は戻ります）。</p>${decided}<h2>候補者</h2>` : '') + `<p class="muted small">座席 ${s.employees.length}/${s.seats}。採用すると翌月入社・翌月から給与が発生します。${full ? '<b class="neg">座席が満席です（投資タブでオフィス拡張）</b>' : ''}</p>` +
-    s.candidates.map(c => `<article class="card cand ${c.special ? `sp-${c.special.kind}` : ''}">
+    '<div class="cards">' + s.candidates.map(c => `<article class="card cand ${c.special ? `sp-${c.special.kind}` : ''}">
       ${c.special ? `<p class="spbadge">${c.special.kind === 'fixed' ? '★ うわさの人材' : c.special.kind === 'legacy' ? '↺ 転生' : '🤝 紹介'}<span>${esc(c.special.note)}</span></p>` : ''}
       <header>${ava(c)}<div class="who"><b>${esc(c.name)}</b><span class="chips"><i>${c.grade === 'junior' ? '新卒' : `経験者（${GRADE_LABEL[c.grade]}）`}</i><i>${FIELD_LABEL[c.field]}</i><i class="trait t-${c.trait}">${TRAIT_LABEL[c.trait]}</i></span></div></header>
       <p class="quote">「${esc(c.pitch)}」</p>
-      <div class="meters"><label>技術 <b>${c.tech}</b>${bar(c.tech)}</label><label>上流 <b>${c.upstream}</b>${bar(c.upstream)}</label><label>AI <b>${c.ai}</b>${bar(c.ai)}</label><label>統率 <b>${c.lead}</b>${bar(c.lead, 'lead')}</label><label>指導 <b>${c.coach}</b>${bar(c.coach, 'coach')}</label></div>
+      <div class="mstats"><span class="mt"><small>技術</small><b>${c.tech}</b></span><span><small>上流</small><b>${c.upstream}</b></span><span><small>AI</small><b>${c.ai}</b></span><span><small>統率</small><b>${c.lead}</b></span><span><small>指導</small><b>${c.coach}</b></span></div>
       <div class="row"><span>月給 <b>${fmtMan(c.salary)}</b>・採用費 <b>${fmtMan(c.hireCost)}</b></span><button data-act="hire" data-c="${esc(c.id)}" ${full ? 'disabled' : ''}>採用する</button></div>
-    </article>`).join('') + (s.candidates.length ? '' : '<p class="muted">今月の候補者はもういません。</p>');
+    </article>`).join('') + '</div>' + (s.candidates.length ? '' : '<p class="muted">今月の候補者はもういません。</p>');
 }
 
 // ---------- 投資 ----------
@@ -462,10 +491,10 @@ function panelInvest(s: GameState): string {
     { k: 'office', name: 'オフィス拡張', lv: `${s.seats}席`, desc: s.officeLevel === 0 ? `座席を10席に増やし、採用の上限が上がる。固定費 +${man(CONFIG.officeFixed[1] - CONFIG.officeFixed[0])}万/月。` : s.officeLevel === 1 ? `さらに15席の大きなフロアへ（2年目から）。固定費 +${man(CONFIG.officeFixed[2] - CONFIG.officeFixed[1])}万/月。${s.year < 2 ? '<b>2年目から選べます</b>' : ''}` : 'これ以上は拡張できない' },
   ];
   const f = forecastMonth(s);
-  return `<p class="small">今の資金 <b>${fmtMan(s.cash)}</b>・月末の資金見込み <b class="${f.cashEnd < 0 ? 'neg' : ''}">${fmtMan(f.cashEnd)}</b>（今月決定済みの支出 ${fmtMan(f.decided)}を含む）</p>` + items.map(i => { const c = investCost(s, i.k); return `<article class="card inv">
+  return `<p class="small">今の資金 <b>${fmtMan(s.cash)}</b>・月末の資金見込み <b class="${f.cashEnd < 0 ? 'neg' : ''}">${fmtMan(f.cashEnd)}</b>（今月決定済みの支出 ${fmtMan(f.decided)}を含む）</p><div class="cards inv4">` + items.map(i => { const c = investCost(s, i.k); return `<article class="card inv">
     <div class="jt"><b>${i.name}</b><span class="lv">${i.lv}</span></div><p class="small">${i.desc}</p>
     <div class="row"><span>${c === null ? '最大まで強化済み' : `費用 <b>${fmtMan(c)}</b>`}</span>${c === null ? '' : `<button data-act="invest" data-k="${i.k}">${i.k === 'aiTool' ? '導入する' : '実施する'}</button>`}</div>
-  </article>`; }).join('');
+  </article>`; }).join('') + '</div>';
 }
 
 // ---------- 経営 ----------
@@ -519,7 +548,7 @@ function onClick(ev: MouseEvent) {
       if (v.startsWith('tr:')) a = { kind: 'training', course: v.slice(3) as 'tech' };
       else if (v.startsWith('c:')) a = { kind: 'contract', projectId: v.slice(2) };
       else a = { kind: v as 'idle' };
-      closeModal(); act(setAssign(s, el.dataset.emp!, a)); return;
+      const back = empOpen; closeModal(); act(setAssign(s, el.dataset.emp!, a)); if (back) showEmp(back); return;
     }
     case 'auto': { if (!s) return; const r = autoAssign(s); toast(r.length ? `おまかせ配置：${r.join('、')}` : '待機中の社員はいません'); persist(); renderAll(); return; }
     case 'help': showHelp(); return;
@@ -528,8 +557,8 @@ function onClick(ev: MouseEvent) {
     case 'reAuto': { if (!s) return; resetNonSes(s); const r = autoAssign(s); toast(r.length ? `おまかせ配置：${r.join('、')}` : '配置できる人がいません'); persist(); renderAll(); return; }
     case 'cancelHire': if (s) { const e = getEmp(s, el.dataset.emp); confirmBox('採用を取り消しますか？', `${e?.name ?? ''}さんの採用を取り消します。採用費は戻り、候補者の一覧に戻ります。`, () => act(cancelHire(s, el.dataset.emp!))); } return;
     case 'mode': if (s) act(setMode(s, el.dataset.p!, el.dataset.v as 'speed')); return;
-    case 'pick': selected = el.dataset.emp!; tab = 'staff'; renderAll(); scrollPanel(); return;
-    case 'select': selected = selected === el.dataset.emp ? null : el.dataset.emp!; renderAll(); return;
+    case 'pick': case 'select': showEmp(el.dataset.emp!); renderAll(); return;
+    case 'empClose': empOpen = null; selected = null; closeModal(); renderAll(); return;
     case 'tutorialDone': if (s) { dismissTutorial(s); persist(); renderAll(); } return;
     case 'choose': if (s) { const toHire = el.dataset.item!.startsWith('rare_') && el.dataset.choice === 'meet'; resolveTray(s, el.dataset.item!, el.dataset.choice!); if (toHire) tab = 'hire'; persist(); renderAll(); } return;
     case 'accept': {
