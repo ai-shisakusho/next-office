@@ -316,7 +316,7 @@ function staffCard(s: GameState, e: Employee, full = false): string {
       const g = s.history[s.history.length - 1]?.growth.find(x => x.id === e.id);
       const d = g ? g.dTech : 0; const jt = e.memo.joinTech;
       const sat = e.sat >= 65 ? ['😊', '満足', 'good'] : e.sat >= 40 ? ['🙂', 'ふつう', 'mid'] : ['😟', '不満', 'bad'];
-      return `<div class="growrow"><div class="gt"><small>技術</small><b>${r0(e.tech)}</b>${d >= 0.5 ? `<em class="up">▲${r0(d)}</em>` : ''}${jt !== undefined && r0(e.tech) > jt ? `<small class="jt">入社時 ${jt}</small>` : ''}</div>
+      return `<div class="growrow"><div class="gt"><small>技術</small><b>${r0(e.tech)}</b>${r0(e.tech) - r0(e.tech - d) >= 1 ? `<em class="up">▲${r0(e.tech) - r0(e.tech - d)}</em>` : ''}${jt !== undefined && r0(e.tech) > jt ? `<small class="jt">入社時 ${jt}</small>` : ''}</div>
         <span class="st ft-${ft}"><small>疲れ</small>${FATIGUE_LABEL[ft]}</span><span class="st s-${sat[2]}"><small>気持ち</small>${sat[0]} ${sat[1]}</span></div>`;
     })()}
     <p class="wish ${e.wishDone ? 'done' : ''}">${e.wishDone ? 'かなえた目標' : '目標'}：${esc(WISH[e.wish].text)}</p>
@@ -366,7 +366,7 @@ function staffCompact(s: GameState, e: Employee): string {
     </header>
 
     <p class="quote bubble">${esc(e.quote || '…')}</p>
-    <div class="botrow"><div class="stline"><span class="gt"><small>技術</small><b>${r0(e.tech)}</b>${d >= 0.5 ? `<em class="up">▲${r0(d)}</em>` : ''}</span><span class="st ft-${ft}">${FATIGUE_LABEL[ft]}</span><span class="st s-${sat[2]}">${sat[0]} ${sat[1]}</span>${e.vacation ? '<span class="st">有給</span>' : ''}</div>
+    <div class="botrow"><div class="stline"><span class="gt"><small>技術</small><b>${r0(e.tech)}</b>${r0(e.tech) - r0(e.tech - d) >= 1 ? `<em class="up">▲${r0(e.tech) - r0(e.tech - d)}</em>` : ''}</span><span class="st ft-${ft}">${FATIGUE_LABEL[ft]}</span><span class="st s-${sat[2]}">${sat[0]} ${sat[1]}</span>${e.vacation ? '<span class="st">有給</span>' : ''}</div>
     <div class="asgrow">${assign}</div></div>
   </article>`;
 }
@@ -556,20 +556,22 @@ function panelBiz(s: GameState): string {
 
 function drawChart() {
   const el = document.getElementById('chart'); if (!el || !S) return;
-  const pts = [{ m: -1, cash: CONFIG.startCash }, ...S.history.map(h => ({ m: h.month, cash: h.cash }))];
-  const w = Math.max(240, el.clientWidth), h = 140, pad = 28;
-  const max = Math.max(...pts.map(p => p.cash), CONFIG.startCash) * 1.1, min = Math.min(0, ...pts.map(p => p.cash));
-  const x = (m: number) => pad + ((m + 1) / 12) * (w - pad - 10), y = (v: number) => 10 + (1 - (v - min) / (max - min)) * (h - 30);
+  // 年度はじめの資金から描く（2年目以降やシナリオでは、ゲーム開始時の金額と違う）
+  const start = S.yearStartCash;
+  const pts = [{ m: -1, cash: start }, ...S.history.filter(h => (h.year ?? 1) === S!.year).map(h => ({ m: h.month, cash: h.cash }))];
+  const w = Math.max(240, el.clientWidth), h = 140, pad = 28, padR = 22;
+  const max = Math.max(...pts.map(p => p.cash), start) * 1.1, min = Math.min(0, ...pts.map(p => p.cash));
+  const x = (m: number) => pad + ((m + 1) / 12) * (w - pad - padR), y = (v: number) => 10 + (1 - (v - min) / (max - min)) * (h - 30);
   const line = pts.map(p => `${x(p.m).toFixed(1)},${y(p.cash).toFixed(1)}`).join(' ');
   const lastP = pts[pts.length - 1];
   el.innerHTML = `<svg width="${w}" height="${h}" role="img" aria-label="資金の推移">
-    <line x1="${pad}" x2="${w - 10}" y1="${y(CONFIG.startCash)}" y2="${y(CONFIG.startCash)}" class="base"/>
-    <text x="2" y="${y(CONFIG.startCash) + 4}" class="lbl">開始</text>
-    ${min < 0 ? `<line x1="${pad}" x2="${w - 10}" y1="${y(0)}" y2="${y(0)}" class="zero"/>` : ''}
+    <line x1="${pad}" x2="${w - padR}" y1="${y(start)}" y2="${y(start)}" class="base"/>
+    <text x="2" y="${y(start) + 4}" class="lbl">開始</text>
+    ${min < 0 ? `<line x1="${pad}" x2="${w - padR}" y1="${y(0)}" y2="${y(0)}" class="zero"/>` : ''}
     <polyline points="${line}" class="ln"/>
     ${pts.map(p => `<circle cx="${x(p.m)}" cy="${y(p.cash)}" r="3" class="dot"/>`).join('')}
     <text x="${Math.min(w - 60, x(lastP.m) + 6)}" y="${y(lastP.cash) - 6}" class="val">${fmtMan(lastP.cash)}</text>
-    ${[0, 3, 6, 9, 11].map(m => `<text x="${x(m) - 8}" y="${h - 4}" class="lbl">${monthLabel(m).m}月</text>`).join('')}
+    ${[0, 3, 6, 9, 11].map(m => `<text x="${Math.min(w - 2, x(m))}" y="${h - 4}" class="lbl" text-anchor="${m === 11 ? 'end' : 'middle'}">${monthLabel(m).m}月</text>`).join('')}
   </svg>`;
 }
 
@@ -951,7 +953,7 @@ function showResult(log: MonthLog) {
     </div>
     ${log.profit < 0 && totalTech >= 3 ? `<p class="cheer">赤字でも、みんなの技術は合計 <b>+${r0(totalTech)}</b>。育てた分は、これから返ってきます。</p>` : ''}
     ${log.highlights?.length ? `<section class="hl">${log.highlights.map(h => { const e = getEmp(s, h.id); return `<div class="hlc k-${h.kind}">${e ? ava(e) : ''}<div><b>${esc(h.title)}</b><span>${esc(h.text)}</span>${h.quote ? `<q>${esc(h.quote.replace(/^「|」$/g, ''))}</q>` : ''}</div></div>`; }).join('')}</section>` : ''}
-    ${grew.length ? `<section class="grewsec"><h3>🌱 今月伸びた社員（${grew.length}名）</h3><ul class="grow">${grew.map(g => { const e = getEmp(s, g.id); return `<li>${e ? ava(e) : ''}<b>${esc(g.name)}</b>${g.dTech >= 1 ? `<i class="tg">技術 ${e ? `${r0(e.tech - g.dTech)}→<b>${r0(e.tech)}</b>` : ''} +${r0(g.dTech)}</i>` : ''}${g.dUp >= 1 ? `<i>上流+${r0(g.dUp)}</i>` : ''}${g.dAi >= 1 ? `<i>AI+${r0(g.dAi)}</i>` : ''}${(g.dLead ?? 0) >= 1 ? `<i>統率+${r0(g.dLead!)}</i>` : ''}${(g.dCoach ?? 0) >= 1 ? `<i>指導+${r0(g.dCoach!)}</i>` : ''}</li>`; }).join('')}</ul></section>` : ''}
+    ${grew.length ? `<section class="grewsec"><h3>🌱 今月伸びた社員（${grew.length}名）</h3><ul class="grow">${grew.map(g => { const e = getEmp(s, g.id); return `<li>${e ? ava(e) : ''}<b>${esc(g.name)}</b>${(() => { const after = e ? r0(e.tech) : 0, before = e ? r0(e.tech - g.dTech) : 0, d = e ? after - before : r0(g.dTech); return d >= 1 ? `<i class="tg">技術 ${e ? `${before}→<b>${after}</b>` : ''} +${d}</i>` : ''; })()}${g.dUp >= 1 ? `<i>上流+${r0(g.dUp)}</i>` : ''}${g.dAi >= 1 ? `<i>AI+${r0(g.dAi)}</i>` : ''}${(g.dLead ?? 0) >= 1 ? `<i>統率+${r0(g.dLead!)}</i>` : ''}${(g.dCoach ?? 0) >= 1 ? `<i>指導+${r0(g.dCoach!)}</i>` : ''}</li>`; }).join('')}</ul></section>` : ''}
     ${nextTodo.length ? `<section class="nexttodo"><h3>来月やること</h3><ul>${nextTodo.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>` : ''}
     ${log.lessons?.length ? `<section class="lesson"><b>📘 現場では</b>${log.lessons.map(t => `<p>${esc(t)}</p>`).join('')}</section>` : ''}
     <canvas id="home" class="office small"></canvas>

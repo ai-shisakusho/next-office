@@ -44,7 +44,7 @@ npm run dev             # 画面確認
 npm run build:pages     # 公開版ビルド（dist/。フォント同梱・CSPあり）
 ```
 公開は `main` への push で GitHub Actions が行う（`.github/workflows/pages.yml`）。
-公開版の CSP は `vite.config.ts` にある。外部から何かを読み込む変更はしない（必要なら相談）。
+公開版の CSP は `vite.config.mts` にある。外部から何かを読み込む変更はしない（必要なら相談）。
 シミュレーターの目安：「なにもしない」より考えた戦略（安定経営・人材育成・AI活用）が明確に高く、初回相当（初心者ボット）はほぼ倒産しない。
 
 ## 報告のしかた
