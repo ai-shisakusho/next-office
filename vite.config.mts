@@ -26,7 +26,7 @@ const CSP = [
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
-  "manifest-src 'self'",
+  "manifest-src 'none'",
 ].join('; ');
 
 function pagesHtml(): Plugin {
