@@ -130,8 +130,10 @@ export function drawOffice(c: CanvasRenderingContext2D, s: GameState, t: number,
     status(c, e, x, y - 12, t);
     hits.push({ id: e.id, x, y: y - 12, w: 14, h: 32 }); if (o.selected === e.id) sel(c, x - 2, y - 2, t);
   });
+  // 休憩スペース：人数が多いときは1列に7人まで並べ、3列（最大21人）で範囲内に収める
+  const rCols = resting.length > 8 ? 7 : 4, rTop = resting.length > 8 ? 176 : 186;
   resting.forEach((e, i) => {
-    const x = 296 + (i % 4) * 14, y = 186 + Math.floor(i / 4) * 22 - (i >= 4 ? 0 : 0);
+    const x = (rCols === 7 ? 288 : 296) + (i % rCols) * 14, y = rTop + Math.floor(i / rCols) * 22;
     drawPerson(c, e.looks, x, y, 'sit', t);
     if (e.assign.kind === 'rest') { c.fillStyle = '#4a6a8a'; c.font = `8px ${FONT}`; c.fillText('Zz', x + 8, y - 6 - (Math.floor(t / 6) % 2)); }
     else status(c, e, x, y - 12, t);

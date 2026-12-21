@@ -29,6 +29,20 @@ let S: GameState | null = null;
 let tab: Tab = 'tray';
 /** 案件タブの表示：新着・受注中・予告 */
 let jobsView: 'new' | 'active' | 'pipe' = 'new';
+/** 社員タブの表示：要対応だけ／全社員（未設定なら人数で決める） */
+let staffView: 'need' | 'all' | null = null;
+/** 今月、手をかけたほうがいい理由（なければ空） */
+function needsOf(s: GameState, e: Employee): string[] {
+  if (isArriving(s, e)) return [];
+  const r: string[] = [];
+  if (e.assign.kind === 'idle') r.push('担当未定');
+  const ft = fatigueTier(e); if (ft === 'limit') r.push('疲労が限界'); else if (ft === 'tired') r.push('疲れ気味');
+  if (e.warned) r.push('面談したい'); else if (e.sat < 40) r.push('不満');
+  if (e.assign.kind === 'ses') { const p = getProject(s, e.assign.projectId) as SesProject | undefined; if (p && p.monthsToRenew <= 1) r.push('契約更新'); if (p && s.flags[`cw_${p.id}`]) r.push('打ち切り警告'); }
+  if (e.assign.kind === 'contract' && s.flags[`cw_${e.assign.projectId}`]) r.push('打ち切り警告');
+  if (s.tray.some(t => t.target === e.id)) r.push('決裁あり');
+  return r;
+}
 let selected: string | null = null;
 let advancing = false;
 let homeStop: (() => void) | null = null;
@@ -93,7 +107,10 @@ function renderTop() {
 function renderRoster() {
   const s = S!;
   const last = s.history[s.history.length - 1];
-  $('#roster').innerHTML = `<h3 class="rh">社員の近況</h3><div class="mates">` + s.employees.map(e => `<button class="mate k-${isArriving(s, e) ? 'arriving' : e.assign.kind} ${e.id === selected ? 'on' : ''} ${e.warned ? 'warned' : ''}" data-act="pick" data-emp="${esc(e.id)}">
+  // 人数が多いときは、手をかけたほうがいい社員を先に、8人まで
+  const order = [...s.employees].sort((a, b) => needsOf(s, b).length - needsOf(s, a).length);
+  const shown = order.slice(0, 8), more = order.length - shown.length;
+  $('#roster').innerHTML = `<h3 class="rh">社員の近況${more ? `<small>（手をかけたい人から8人・ほか${more}人は社員タブで）</small>` : ''}</h3><div class="mates">` + shown.map(e => `<button class="mate k-${isArriving(s, e) ? 'arriving' : e.assign.kind} ${e.id === selected ? 'on' : ''} ${e.warned ? 'warned' : ''}" data-act="pick" data-emp="${esc(e.id)}">
     ${ava(e)}<span class="mt"><b>${esc(e.name.split(' ')[1] ?? e.name)}</b><small>${esc(assignLabel(s, e))}</small></span><span class="say">${esc(e.quote)}</span></button>`).join('') + `</div>${last?.lines.length ? `<div class="news"><h3 class="rh">先月のできごと</h3><ul>${last.lines.slice(0, 4).map(l => `<li><span>${esc(l.icon)}</span>${esc(l.text)}</li>`).join('')}</ul></div>` : ''}`;
 }
 
@@ -119,6 +136,15 @@ function renderPanel() {
   const f = { tray: panelTray, staff: panelStaff, jobs: panelJobs, hire: panelHire, invest: panelInvest, biz: panelBiz }[tab];
   p.innerHTML = f(S!);
   if (tab === 'biz') drawChart();
+}
+/** タブを切り替えたら、操作エリアの先頭が見えるようにする */
+function scrollToPanel() {
+  // スマホで決裁・投資・経営を開いたときはオフィスが上にあるので、操作エリアの先頭へ。それ以外はページの先頭へ
+  const side = document.getElementById('side');
+  const mobileMain = matchMedia('(max-width: 820px)').matches && document.body.dataset.view === 'main';
+  if (!mobileMain || !side) { window.scrollTo({ top: 0 }); return; }
+  const topbar = (document.getElementById('top')?.offsetHeight ?? 0) + 6;
+  window.scrollTo({ top: Math.max(0, side.getBoundingClientRect().top + window.scrollY - topbar) });
 }
 function scrollPanel() { if (matchMedia('(max-width: 820px)').matches) $('#side').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
@@ -173,7 +199,13 @@ function panelTray(s: GameState): string {
 
 /** 選択肢のカード。説明を「良いこと／気になること」に分けて、比べやすくする */
 function choiceCard(itemId: string, c: { id: string; label: string; hint: string; head?: string }): string {
-  const parts = c.hint.split(/[・。]/).map(x => x.trim()).filter(Boolean);
+  // 「・」「。」で区切る。ただし（ ）の中は区切らない（例：「（育成・受託に回せる）」）
+  const parts: string[] = []; let cur = '', depth = 0;
+  for (const ch of c.hint) {
+    if (ch === '（' || ch === '(') depth++; else if ((ch === '）' || ch === ')') && depth) depth--;
+    if (!depth && (ch === '・' || ch === '。')) { if (cur.trim()) parts.push(cur.trim()); cur = ''; } else cur += ch;
+  }
+  if (cur.trim()) parts.push(cur.trim());
   const tone = (x: string) => {
     const neg = /−|ー\d|下がる|減|なし|できない|回せない|失敗|抜き|不満|遅|赤字|出ていく/.test(x);
     const pos = /\+|＋|上がる|伸び|回復|分かる|打ち解け|チャンス|安定|増|戻る|回せる|育成/.test(x);
@@ -243,6 +275,13 @@ function panelStaff(s: GameState): string {
     <div class="bulkbtns">${idleN ? `<button data-act="auto" class="autoBtn">おまかせ配置（待機${idleN}名）</button>` : ''}
     ${nonSes ? `<button class="ghost sm" data-act="reAuto">全員おまかせし直す</button><button class="ghost sm" data-act="resetIdle">SES以外を待機に</button><button class="ghost sm" data-act="bulk">まとめて設定</button>` : ''}</div></div>`;
   const card = (e: Employee) => staffCard(s, e);
+  const need = s.employees.filter(e => needsOf(s, e).length);
+  const view = staffView ?? (s.employees.length >= 8 && need.length ? 'need' : 'all');
+  h += `<div class="segs sm">${[['need', '要対応', need.length], ['all', '全社員', s.employees.length]].map(([v, l, n]) => `<button class="seg ${view === v ? 'on' : ''}" data-act="staffView" data-v="${v}">${l}<span class="cnt">${n}</span></button>`).join('')}</div>`;
+  if (view === 'need') {
+    h += need.length ? `<div class="cards">${need.map(card).join('')}</div>` : '<p class="muted">いま手をかける必要のある社員はいません。</p>';
+    return h;
+  }
   const rest = (k: Kind[]) => s.employees.filter(e => k.includes(kindOf(s, e)));
   for (const p of contractProjects(s)) {
     const list = teamOf(s, p.id).filter(e => !isArriving(s, e));
@@ -322,9 +361,10 @@ function staffCompact(s: GameState, e: Employee): string {
   return `<article class="card emp cmp k-${k} ${e.warned ? 'warned' : ''}" id="emp_${esc(e.id)}">
     <header data-act="select" data-emp="${esc(e.id)}">
       <span class="bigava">${ava(e)}</span>
-      <div class="who"><b class="nm">${esc(e.name)}</b><span class="chips"><i>${GRADE_LABEL[e.grade]}</i><i>${FIELD_LABEL[e.field]}</i>${e.titles.length || e.mastery ? `<i class="star">${e.mastery ? '👑' : '★'}${e.titles.length + (e.mastery ? 1 : 0)}</i>` : ''}${e.warned ? '<i class="warnc">面談</i>' : ''}</span></div>
+      <div class="who"><b class="nm">${esc(e.name)}</b><span class="chips"><i>${GRADE_LABEL[e.grade]}</i><i>${FIELD_LABEL[e.field]}</i>${e.titles.length || e.mastery ? `<i class="star">${e.mastery ? '👑' : '★'}${e.titles.length + (e.mastery ? 1 : 0)}</i>` : ''}${needsOf(s, e).filter(x => x !== '担当未定').map(x => `<i class="need">${esc(x)}</i>`).join('')}</span></div>
       <span class="det">詳しく ›</span>
     </header>
+
     <p class="quote bubble">${esc(e.quote || '…')}</p>
     <div class="botrow"><div class="stline"><span class="gt"><small>技術</small><b>${r0(e.tech)}</b>${d >= 0.5 ? `<em class="up">▲${r0(d)}</em>` : ''}</span><span class="st ft-${ft}">${FATIGUE_LABEL[ft]}</span><span class="st s-${sat[2]}">${sat[0]} ${sat[1]}</span>${e.vacation ? '<span class="st">有給</span>' : ''}</div>
     <div class="asgrow">${assign}</div></div>
@@ -541,7 +581,7 @@ function onClick(ev: MouseEvent) {
   if (a !== 'select') ev.preventDefault();
   const s = S;
   switch (a) {
-    case 'tab': tab = el.dataset.v as Tab; if (tab === 'jobs' && s && !s.flags[`seenJobs${s.month}`]) { markSeenJobs(s); persist(); jobsView = s.offers.length ? 'new' : 'active'; } renderAll(); if (el.closest('#tabs')) $('#panel').scrollTop = 0; return;
+    case 'tab': { const fromTabs = !!el.closest('#tabs'); tab = el.dataset.v as Tab; if (tab === 'jobs' && s && !s.flags[`seenJobs${s.month}`]) { markSeenJobs(s); persist(); jobsView = s.offers.length ? 'new' : 'active'; } renderAll(); if (fromTabs) scrollToPanel(); return; }
     case 'assignOpen': showAssign(el.dataset.emp!); return;
     case 'assignSet': {
       if (!s) return; const v = el.dataset.v!; let a: Assignment;
@@ -569,7 +609,8 @@ function onClick(ev: MouseEvent) {
       else if (r.ok) toast('受注しました（「受注中」で確認・今月中なら取り消せます）');
       return;
     }
-    case 'jobsView': jobsView = el.dataset.v as typeof jobsView; renderAll(); $('#panel').scrollTop = 0; return;
+    case 'staffView': staffView = el.dataset.v as 'need'; renderAll(); scrollToPanel(); return;
+    case 'jobsView': jobsView = el.dataset.v as typeof jobsView; renderAll(); scrollToPanel(); return;
     case 'cancelAccept': if (s) { act(cancelAccept(s, el.dataset.p!)); toast('受注を取り消しました（新着に戻りました）'); } return;
     case 'pickTeam': if (s) showTeamPicker(el.dataset.p!, false); return;
     case 'teamOk': if (s) { applyTeamPicker(el.dataset.p!); } return;
